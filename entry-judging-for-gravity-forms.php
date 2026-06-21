@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.3.0
+ * Version:     0.4.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -207,16 +207,26 @@ function ejgf_maybe_save_settings() {
 	$min = max( 0, min( $min, 1000 ) );
 	$max = max( $min + 1, min( $max, 1000 ) ); // max must exceed min
 
-	// Honor the field whitelist only when the form is unchanged; switching forms
-	// invalidates the old field IDs, so reset to the auto default.
-	$form_changed = ( $form_id !== (int) $prev['form_id'] );
-	if ( $form_changed ) {
-		$visible = array();
-	} else {
-		$raw     = ( isset( $_POST['ejgf_visible_fields'] ) && is_array( $_POST['ejgf_visible_fields'] ) ) ? $_POST['ejgf_visible_fields'] : array();
-		$ids     = array_map( 'strval', array_map( 'absint', $raw ) );
-		$visible = array_values( array_filter( $ids, function ( $v ) { return '' !== $v && '0' !== $v; } ) );
+	// Validate the posted field whitelist against the selected form's real field
+	// IDs. This keeps the save correct whether the checkboxes were rendered for
+	// this form (live JS update) or still belong to a previously selected form
+	// (no-JS form switch) — any stale IDs are simply dropped.
+	$raw    = ( isset( $_POST['ejgf_visible_fields'] ) && is_array( $_POST['ejgf_visible_fields'] ) ) ? $_POST['ejgf_visible_fields'] : array();
+	$posted = array_map( 'strval', array_map( 'absint', $raw ) );
+
+	$valid_ids = array();
+	if ( $form_id && class_exists( 'GFAPI' ) ) {
+		$form = GFAPI::get_form( $form_id );
+		if ( $form && ! empty( $form['fields'] ) ) {
+			foreach ( $form['fields'] as $field ) {
+				if ( ! empty( $field->displayOnly ) ) {
+					continue;
+				}
+				$valid_ids[] = (string) $field->id;
+			}
+		}
 	}
+	$visible = array_values( array_intersect( $posted, $valid_ids ) );
 
 	update_option(
 		EJGF_OPTION,
@@ -229,7 +239,8 @@ function ejgf_maybe_save_settings() {
 	);
 
 	$args = array( 'page' => EJGF_MENU_SLUG . '-settings', 'settings_saved' => '1' );
-	if ( $form_changed ) {
+	// Only warn about a reset when a no-JS form switch left nothing valid.
+	if ( $form_id !== (int) $prev['form_id'] && empty( $visible ) ) {
 		$args['form_changed'] = '1';
 	}
 	wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
@@ -285,7 +296,7 @@ function ejgf_render_settings_page() {
 			);
 		}
 		echo '</select>';
-		echo '<p class="description">' . esc_html__( 'One form is judged at a time. Changing this resets the field selection below.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'One form is judged at a time. Changing this reloads the field list below; save to apply.', 'entry-judging-for-gravity-forms' ) . '</p>';
 	}
 	echo '</td></tr>';
 
@@ -296,52 +307,156 @@ function ejgf_render_settings_page() {
 	echo '<p class="description">' . esc_html__( 'The numeric range each judge can assign per entry (e.g. 1 to 10). Max must be greater than Min.', 'entry-judging-for-gravity-forms' ) . '</p>';
 	echo '</td></tr>';
 
-	// Field selection (only meaningful once a form is chosen).
+	// Field selection. The list loads live (via AJAX) when the form changes;
+	// this is the initial server-rendered state for the saved form.
+	$empty_msg = esc_html__( 'Choose a form above to pick which of its fields judges can see.', 'entry-judging-for-gravity-forms' );
 	echo '<tr><th scope="row">' . esc_html__( 'Fields shown to judges', 'entry-judging-for-gravity-forms' ) . '</th><td>';
+	echo '<div id="ejgf-fields-wrap" data-empty="' . esc_attr( $empty_msg ) . '">';
 	if ( $current_id ) {
 		$form = GFAPI::get_form( $current_id );
 		if ( empty( $form ) ) {
 			echo '<p>' . esc_html__( 'The selected form could not be loaded.', 'entry-judging-for-gravity-forms' ) . '</p>';
 		} else {
-			$visible = array_map( 'strval', ejgf_visible_field_ids( $form ) );
-			$shown   = false;
-			echo '<fieldset>';
-			foreach ( $form['fields'] as $field ) {
-				if ( ! empty( $field->displayOnly ) ) {
-					continue; // skip section breaks, HTML blocks, page breaks
-				}
-				$shown      = true;
-				$is_checked = in_array( (string) $field->id, $visible, true );
-				$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
-				$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
-				?>
-				<label style="display:block;margin-bottom:6px;">
-					<input type="checkbox" name="ejgf_visible_fields[]" value="<?php echo esc_attr( $field->id ); ?>" <?php checked( $is_checked ); ?> />
-					<?php echo esc_html( $label ); ?>
-					<span style="color:#646970;">(<?php echo esc_html( $field->type ); ?>)</span>
-					<?php if ( $is_id ) : ?>
-						<span style="color:#b32d2e;font-size:12px;">&mdash; <?php esc_html_e( 'identifying field; leave unchecked to keep judging blind', 'entry-judging-for-gravity-forms' ); ?></span>
-					<?php endif; ?>
-				</label>
-				<?php
-			}
-			echo '</fieldset>';
-			if ( ! $shown ) {
-				echo '<p>' . esc_html__( 'This form has no scorable fields.', 'entry-judging-for-gravity-forms' ) . '</p>';
-			} else {
-				echo '<p class="description">' . esc_html__( 'Check only the fields judges need to evaluate. Everything else stays hidden.', 'entry-judging-for-gravity-forms' ) . '</p>';
-			}
+			echo ejgf_field_checkboxes_html( $form, ejgf_visible_field_ids( $form ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup escaped internally.
 		}
 	} else {
-		echo '<p class="description">' . esc_html__( 'Choose a form and save to pick which of its fields judges can see.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		echo '<p class="description">' . $empty_msg . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- pre-escaped above.
 	}
+	echo '</div>';
 	echo '</td></tr>';
 
 	echo '</tbody></table>';
 	echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 		esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 	echo '</form>';
+
+	// Live field loading when the form picker changes.
+	$loading_txt = esc_html__( 'Loading fields…', 'entry-judging-for-gravity-forms' );
+	$error_txt   = esc_html__( 'Could not load fields.', 'entry-judging-for-gravity-forms' );
+	?>
+	<script>
+	( function () {
+		var sel  = document.getElementById( 'ejgf_form_id' );
+		var wrap = document.getElementById( 'ejgf-fields-wrap' );
+		if ( ! sel || ! wrap ) {
+			return;
+		}
+		var nonce = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_settings_fields' ) ); ?>;
+		sel.addEventListener( 'change', function () {
+			var fid = sel.value;
+			if ( ! fid || '0' === fid ) {
+				wrap.innerHTML = '<p class="description">' + wrap.getAttribute( 'data-empty' ) + '</p>';
+				return;
+			}
+			wrap.innerHTML = '<p class="description"><span class="spinner is-active" style="float:none;margin:0 6px 0 0;"></span>' + <?php echo wp_json_encode( $loading_txt ); ?> + '</p>';
+			var body = new URLSearchParams();
+			body.append( 'action', 'ejgf_form_fields' );
+			body.append( 'nonce', nonce );
+			body.append( 'form_id', fid );
+			fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
+				.then( function ( r ) { return r.json(); } )
+				.then( function ( res ) {
+					wrap.innerHTML = ( res && res.success ) ? res.data.html : '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
+				} )
+				.catch( function () {
+					wrap.innerHTML = '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
+				} );
+		} );
+	} )();
+	</script>
+	<?php
 	echo '</div>';
+}
+
+/**
+ * Field IDs (strings) that are checked by default for a form: every input field
+ * except Name and Email types.
+ */
+function ejgf_default_visible_for_form( $form ) {
+	$out = array();
+	if ( empty( $form['fields'] ) ) {
+		return $out;
+	}
+	foreach ( $form['fields'] as $field ) {
+		if ( ! empty( $field->displayOnly ) ) {
+			continue;
+		}
+		if ( in_array( $field->type, array( 'name', 'email' ), true ) ) {
+			continue;
+		}
+		$out[] = (string) $field->id;
+	}
+	return $out;
+}
+
+/**
+ * Build the field-checkbox markup for a form. Shared by the settings page and
+ * the AJAX endpoint so server-rendered and live-loaded markup stay identical.
+ *
+ * @param array    $form        Gravity Forms form object.
+ * @param string[] $checked_ids Field IDs that should be checked.
+ * @return string HTML.
+ */
+function ejgf_field_checkboxes_html( $form, $checked_ids ) {
+	$checked_ids = array_map( 'strval', (array) $checked_ids );
+	$shown       = false;
+	ob_start();
+	echo '<fieldset>';
+	foreach ( $form['fields'] as $field ) {
+		if ( ! empty( $field->displayOnly ) ) {
+			continue; // skip section breaks, HTML blocks, page breaks
+		}
+		$shown      = true;
+		$is_checked = in_array( (string) $field->id, $checked_ids, true );
+		$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
+		$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
+		?>
+		<label style="display:block;margin-bottom:6px;">
+			<input type="checkbox" name="ejgf_visible_fields[]" value="<?php echo esc_attr( $field->id ); ?>" <?php checked( $is_checked ); ?> />
+			<?php echo esc_html( $label ); ?>
+			<span style="color:#646970;">(<?php echo esc_html( $field->type ); ?>)</span>
+			<?php if ( $is_id ) : ?>
+				<span style="color:#b32d2e;font-size:12px;">&mdash; <?php esc_html_e( 'identifying field; leave unchecked to keep judging blind', 'entry-judging-for-gravity-forms' ); ?></span>
+			<?php endif; ?>
+		</label>
+		<?php
+	}
+	echo '</fieldset>';
+	if ( ! $shown ) {
+		echo '<p>' . esc_html__( 'This form has no scorable fields.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	} else {
+		echo '<p class="description">' . esc_html__( 'Check only the fields judges need to evaluate. Everything else stays hidden.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	}
+	return ob_get_clean();
+}
+
+/**
+ * AJAX: return the field-checkbox markup for a chosen form.
+ */
+add_action( 'wp_ajax_ejgf_form_fields', 'ejgf_ajax_form_fields' );
+function ejgf_ajax_form_fields() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( array( 'message' => 'forbidden' ), 403 );
+	}
+	check_ajax_referer( 'ejgf_settings_fields', 'nonce' );
+
+	$form_id = isset( $_POST['form_id'] ) ? absint( $_POST['form_id'] ) : 0;
+	if ( ! $form_id || ! class_exists( 'GFAPI' ) ) {
+		wp_send_json_success( array( 'html' => '' ) );
+	}
+
+	$form = GFAPI::get_form( $form_id );
+	if ( empty( $form ) ) {
+		wp_send_json_success( array( 'html' => '<p>' . esc_html__( 'The selected form could not be loaded.', 'entry-judging-for-gravity-forms' ) . '</p>' ) );
+	}
+
+	// Re-selecting the saved form restores its stored selection; any other form
+	// defaults to all non-identifying fields.
+	$checked = ( $form_id === ejgf_get_form_id() )
+		? ejgf_visible_field_ids( $form )
+		: ejgf_default_visible_for_form( $form );
+
+	wp_send_json_success( array( 'html' => ejgf_field_checkboxes_html( $form, $checked ) ) );
 }
 
 /* -------------------------------------------------------------------------

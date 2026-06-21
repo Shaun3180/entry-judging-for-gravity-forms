@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 0.3.0
+Stable tag: 0.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,6 +50,10 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.4.0 =
+* Settings: the judge-visible field list now loads live when you pick a form (no save-first step).
+* Field selection is validated against the chosen form's real fields on save.
 
 = 0.3.0 =
 * Added Settings page: form picker, configurable score scale, and judge-visible field selection.
