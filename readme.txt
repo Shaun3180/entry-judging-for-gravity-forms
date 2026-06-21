@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.0
-Stable tag: 0.9.0
+Stable tag: 0.10.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,6 +50,9 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.10.0 =
+* Scores now autosave the moment a judge leaves the field (with a "Saved" indicator), so nothing is lost if you forget to click Save. The Save button remains as a fallback.
 
 = 0.9.0 =
 * Added `ejgf_active_form_id` filter and `ejgf_judging_top` / `ejgf_results_top` action hooks so add-ons can support multiple forms.

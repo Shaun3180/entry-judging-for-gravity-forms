@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.9.0
+ * Version:     0.10.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -1060,6 +1060,84 @@ function ejgf_maybe_save() {
 }
 
 /* -------------------------------------------------------------------------
+ * AJAX: autosave a single score (so nothing is lost without clicking Save)
+ * ---------------------------------------------------------------------- */
+add_action( 'wp_ajax_ejgf_autosave_score', 'ejgf_ajax_autosave_score' );
+function ejgf_ajax_autosave_score() {
+	if ( ! ejgf_current_user_can_judge() ) {
+		wp_send_json_error( array( 'message' => 'forbidden' ), 403 );
+	}
+	check_ajax_referer( 'ejgf_autosave', 'nonce' );
+
+	$entry_id = isset( $_POST['entry_id'] ) ? absint( wp_unslash( $_POST['entry_id'] ) ) : 0;
+	$raw      = isset( $_POST['score'] ) ? sanitize_text_field( wp_unslash( $_POST['score'] ) ) : '';
+	if ( ! $entry_id || ! class_exists( 'GFAPI' ) ) {
+		wp_send_json_error( array( 'message' => 'invalid' ) );
+	}
+
+	// The entry must belong to the form currently being judged.
+	$form_id = ejgf_get_form_id();
+	$entry   = GFAPI::get_entry( $entry_id );
+	if ( is_wp_error( $entry ) || (int) rgar( $entry, 'form_id' ) !== $form_id ) {
+		wp_send_json_error( array( 'message' => 'mismatch' ) );
+	}
+
+	$meta_key = EJGF_META_PREFIX . get_current_user_id();
+	if ( '' === $raw ) {
+		gform_delete_meta( $entry_id, $meta_key );
+		wp_send_json_success( array( 'cleared' => true ) );
+	}
+
+	$score = max( ejgf_get_score_min(), min( ejgf_get_score_max(), (int) $raw ) );
+	gform_update_meta( $entry_id, $meta_key, $score, $form_id );
+	wp_send_json_success( array( 'value' => $score ) );
+}
+
+/**
+ * Print the autosave script on the Judging page (also used by add-ons via the
+ * ejgf_autosave_config filter so they can reuse the same nonce/strings).
+ */
+function ejgf_print_autosave_script() {
+	?>
+	<script>
+	( function () {
+		var ajaxUrl = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
+		var nonce   = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_autosave' ) ); ?>;
+		var t = {
+			saving: <?php echo wp_json_encode( esc_html__( 'Saving…', 'entry-judging-for-gravity-forms' ) ); ?>,
+			saved:  <?php echo wp_json_encode( esc_html__( 'Saved', 'entry-judging-for-gravity-forms' ) ); ?>,
+			error:  <?php echo wp_json_encode( esc_html__( 'Not saved — check connection', 'entry-judging-for-gravity-forms' ) ); ?>
+		};
+		function setStatus( el, msg, color ) {
+			if ( el ) { el.textContent = msg; el.style.color = color; }
+		}
+		document.querySelectorAll( 'input[name="ejgf_score"]' ).forEach( function ( inp ) {
+			var form    = inp.closest( 'form' );
+			if ( ! form ) { return; }
+			var hidden  = form.querySelector( 'input[name="ejgf_entry_id"]' );
+			var status  = form.querySelector( '.ejgf-autosave-status' );
+			var stat0   = form.querySelector( '.ejgf-scored-static' );
+			if ( ! hidden ) { return; }
+			inp.addEventListener( 'change', function () {
+				if ( stat0 ) { stat0.style.display = 'none'; }
+				setStatus( status, t.saving, '#646970' );
+				var body = new URLSearchParams();
+				body.append( 'action', 'ejgf_autosave_score' );
+				body.append( 'nonce', nonce );
+				body.append( 'entry_id', hidden.value );
+				body.append( 'score', inp.value );
+				fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
+					.then( function ( r ) { return r.json(); } )
+					.then( function ( res ) { setStatus( status, res && res.success ? ( '✓ ' + t.saved ) : t.error, res && res.success ? '#00a32a' : '#b32d2e' ); } )
+					.catch( function () { setStatus( status, t.error, '#b32d2e' ); } );
+			} );
+		} );
+	} )();
+	</script>
+	<?php
+}
+
+/* -------------------------------------------------------------------------
  * Render a single entry: blind view + score input
  * ---------------------------------------------------------------------- */
 function ejgf_render_entry( $form, $entry, $current_score ) {
@@ -1119,8 +1197,10 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 				<?php esc_html_e( 'Save score', 'entry-judging-for-gravity-forms' ); ?>
 			</button>
 
+			<span class="ejgf-autosave-status" style="font-size:12px;color:#646970;"></span>
+
 			<?php if ( '' !== $current_score ) : ?>
-				<span style="color:#00a32a;font-size:12px;">&#10003; <?php esc_html_e( 'scored', 'entry-judging-for-gravity-forms' ); ?></span>
+				<span class="ejgf-scored-static" style="color:#00a32a;font-size:12px;">&#10003; <?php esc_html_e( 'scored', 'entry-judging-for-gravity-forms' ); ?></span>
 			<?php endif; ?>
 		</form>
 
@@ -1214,6 +1294,8 @@ function ejgf_render_page() {
 		$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
 		ejgf_render_entry( $form, $entry, $current_score );
 	}
+
+	ejgf_print_autosave_script();
 
 	echo '</div>';
 }
