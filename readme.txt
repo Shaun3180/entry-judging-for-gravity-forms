@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 0.5.0
+Stable tag: 0.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,6 +50,10 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.6.0 =
+* Results stay locked until every assigned judge has scored every entry, with a per-judge progress view.
+* Added an admin force-reveal override (and re-lock) for results.
 
 = 0.5.0 =
 * Added an admin-only Results page: entries ranked by average score, with judge count, individual scores, and a link to each full entry.

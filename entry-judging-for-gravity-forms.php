@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.5.0
+ * Version:     0.6.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -41,6 +41,7 @@ function ejgf_default_settings() {
 		'score_min'      => 1,
 		'score_max'      => 10,
 		'visible_fields' => array(),
+		'force_reveal'   => false,
 	);
 }
 
@@ -237,6 +238,13 @@ function ejgf_maybe_save_settings() {
 	}
 	$visible = array_values( array_intersect( $posted, $valid_ids ) );
 
+	// Preserve the manual reveal override across normal saves, but re-lock when
+	// the form changes (a new contest starts locked).
+	$force_reveal = ! empty( $prev['force_reveal'] );
+	if ( $form_id !== (int) $prev['form_id'] ) {
+		$force_reveal = false;
+	}
+
 	update_option(
 		EJGF_OPTION,
 		array(
@@ -244,6 +252,7 @@ function ejgf_maybe_save_settings() {
 			'score_min'      => $min,
 			'score_max'      => $max,
 			'visible_fields' => $visible,
+			'force_reveal'   => $force_reveal,
 		)
 	);
 
@@ -550,6 +559,13 @@ function ejgf_render_results_page() {
 		return;
 	}
 
+	if ( isset( $_GET['revealed'] ) ) {
+		$msg = ( '1' === $_GET['revealed'] )
+			? __( 'Results revealed.', 'entry-judging-for-gravity-forms' )
+			: __( 'Results re-locked.', 'entry-judging-for-gravity-forms' );
+		echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $msg ) . '</p></div>';
+	}
+
 	$entries = GFAPI::get_entries(
 		$form_id,
 		array(),
@@ -558,6 +574,117 @@ function ejgf_render_results_page() {
 	);
 	if ( is_wp_error( $entries ) ) {
 		$entries = array();
+	}
+
+	$entry_ids = array();
+	foreach ( $entries as $entry ) {
+		$entry_ids[] = (int) $entry['id'];
+	}
+	$total_entries = count( $entry_ids );
+
+	echo '<p style="color:#646970;">' .
+		esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
+		'</p>';
+
+	if ( 0 === $total_entries ) {
+		echo '<p>' . esc_html__( 'No entries yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+		return;
+	}
+
+	// Completion status across the assigned judge panel.
+	$judges = ejgf_get_assigned_judges();
+	$roster = count( $judges );
+	$counts = ejgf_judge_scored_counts( $form_id, $entry_ids );
+
+	$judges_done = 0;
+	$progress    = array();
+	foreach ( $judges as $judge ) {
+		$c    = isset( $counts[ $judge->ID ] ) ? $counts[ $judge->ID ] : 0;
+		$done = ( $c >= $total_entries );
+		if ( $done ) {
+			$judges_done++;
+		}
+		$progress[] = array(
+			'name'  => $judge->display_name,
+			'login' => $judge->user_login,
+			'count' => $c,
+			'done'  => $done,
+		);
+	}
+
+	$panel_complete = ( $roster > 0 && $judges_done === $roster );
+	$settings       = ejgf_get_settings();
+	$force_reveal   = ! empty( $settings['force_reveal'] );
+	$show_results   = ( $panel_complete || $force_reveal );
+
+	$reveal_nonce = wp_nonce_field( 'ejgf_reveal', 'ejgf_reveal_nonce', true, false );
+
+	// ---- Locked state: show progress, offer an override, and stop. ----
+	if ( ! $show_results ) {
+		echo '<div class="notice notice-warning inline" style="margin:12px 0;max-width:780px;"><p>' .
+			esc_html__( 'Results are locked until every assigned judge has scored every entry.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div>';
+
+		if ( 0 === $roster ) {
+			$judges_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-judges' );
+			echo '<p>' . wp_kses_post(
+				sprintf(
+					/* translators: %s: judges page URL */
+					__( 'No judges are assigned yet. <a href="%s">Assign judges</a>, or reveal results anyway below.', 'entry-judging-for-gravity-forms' ),
+					esc_url( $judges_url )
+				)
+			) . '</p>';
+		} else {
+			echo '<p style="color:#646970;">' . esc_html(
+				sprintf(
+					/* translators: 1: judges complete, 2: total judges, 3: entries */
+					__( '%1$d of %2$d judges have scored all %3$d entries.', 'entry-judging-for-gravity-forms' ),
+					$judges_done,
+					$roster,
+					$total_entries
+				)
+			) . '</p>';
+
+			echo '<table class="widefat striped" style="max-width:620px;margin-top:8px;"><thead><tr>';
+			echo '<th>' . esc_html__( 'Judge', 'entry-judging-for-gravity-forms' ) . '</th>';
+			echo '<th style="width:140px;">' . esc_html__( 'Scored', 'entry-judging-for-gravity-forms' ) . '</th>';
+			echo '<th style="width:110px;">' . esc_html__( 'Status', 'entry-judging-for-gravity-forms' ) . '</th>';
+			echo '</tr></thead><tbody>';
+			foreach ( $progress as $p ) {
+				echo '<tr>';
+				echo '<td><strong>' . esc_html( $p['name'] ) . '</strong><br /><span style="color:#646970;">' . esc_html( $p['login'] ) . '</span></td>';
+				echo '<td>' . esc_html( sprintf( __( '%1$d of %2$d', 'entry-judging-for-gravity-forms' ), $p['count'], $total_entries ) ) . '</td>';
+				echo '<td>' . ( $p['done']
+					? '<span style="color:#00a32a;">&#10003; ' . esc_html__( 'Done', 'entry-judging-for-gravity-forms' ) . '</span>'
+					: '<span style="color:#646970;">' . esc_html__( 'In progress', 'entry-judging-for-gravity-forms' ) . '</span>' ) . '</td>';
+				echo '</tr>';
+			}
+			echo '</tbody></table>';
+		}
+
+		echo '<form method="post" style="margin-top:16px;">';
+		echo $reveal_nonce; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- nonce field markup.
+		echo '<input type="hidden" name="ejgf_toggle_reveal" value="1" />';
+		echo '<button type="submit" class="button">' . esc_html__( 'Reveal results now (override)', 'entry-judging-for-gravity-forms' ) . '</button>';
+		echo ' <span class="description">' . esc_html__( 'Shows rankings before all judges have finished.', 'entry-judging-for-gravity-forms' ) . '</span>';
+		echo '</form>';
+		echo '</div>';
+		return;
+	}
+
+	// ---- Revealed state: banner + re-lock option, then the ranked table. ----
+	if ( $force_reveal && ! $panel_complete ) {
+		echo '<div class="notice notice-warning inline" style="margin:12px 0;max-width:780px;"><p>' .
+			esc_html__( 'Results were revealed manually before all judges finished.', 'entry-judging-for-gravity-forms' ) .
+			'</p><form method="post" style="margin:0;">';
+		echo $reveal_nonce; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- nonce field markup.
+		echo '<input type="hidden" name="ejgf_toggle_reveal" value="0" />';
+		echo '<button type="submit" class="button button-small">' . esc_html__( 'Re-lock results', 'entry-judging-for-gravity-forms' ) . '</button>';
+		echo '</form></div>';
+	} elseif ( $panel_complete ) {
+		echo '<div class="notice notice-success inline" style="margin:12px 0;max-width:780px;"><p>' .
+			esc_html__( 'All assigned judges have completed scoring.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div>';
 	}
 
 	$scores_by_entry = ejgf_get_entry_scores( $form_id );
@@ -593,30 +720,6 @@ function ejgf_render_results_page() {
 			return $b['entry_id'] - $a['entry_id'];
 		}
 	);
-
-	$total_entries = count( $rows );
-	$scored_count  = 0;
-	foreach ( $rows as $r ) {
-		if ( $r['count'] ) {
-			$scored_count++;
-		}
-	}
-
-	echo '<p style="color:#646970;">' .
-		esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) . '<br />' .
-		esc_html(
-			sprintf(
-				/* translators: 1: total entries, 2: number scored */
-				_n( '%1$d entry, %2$d scored.', '%1$d entries, %2$d scored.', $total_entries, 'entry-judging-for-gravity-forms' ),
-				$total_entries,
-				$scored_count
-			)
-		) . '</p>';
-
-	if ( empty( $rows ) ) {
-		echo '<p>' . esc_html__( 'No entries yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
-		return;
-	}
 
 	echo '<table class="widefat striped" style="max-width:900px;margin-top:12px;">';
 	echo '<thead><tr>';
@@ -660,6 +763,98 @@ function ejgf_render_results_page() {
 
 	echo '</tbody></table>';
 	echo '</div>';
+}
+
+/**
+ * Assigned judges = non-administrator users who hold the judge capability.
+ *
+ * @return WP_User[]
+ */
+function ejgf_get_assigned_judges() {
+	$judges = array();
+	foreach ( ejgf_candidate_users() as $candidate ) {
+		$user = new WP_User( $candidate->ID );
+		if ( $user->has_cap( EJGF_JUDGE_CAP ) ) {
+			$judges[] = $candidate;
+		}
+	}
+	return $judges;
+}
+
+/**
+ * How many of the given entries each user has scored.
+ *
+ * @param int   $form_id   Form ID.
+ * @param int[] $entry_ids Entry IDs that count toward completion.
+ * @return array<int,int> user_id => number of those entries scored.
+ */
+function ejgf_judge_scored_counts( $form_id, $entry_ids ) {
+	global $wpdb;
+	$counts = array();
+	if ( ! $form_id || empty( $entry_ids ) ) {
+		return $counts;
+	}
+
+	$table = method_exists( 'GFFormsModel', 'get_entry_meta_table_name' )
+		? GFFormsModel::get_entry_meta_table_name()
+		: $wpdb->prefix . 'gf_entry_meta';
+
+	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT entry_id, meta_key FROM {$table} WHERE form_id = %d AND meta_key LIKE %s AND meta_value <> ''", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			$form_id,
+			$like
+		)
+	);
+
+	$valid = array_flip( array_map( 'intval', $entry_ids ) );
+	$seen  = array(); // user_id => array( entry_id => true )
+	if ( $rows ) {
+		$prefix_len = strlen( EJGF_META_PREFIX );
+		foreach ( $rows as $row ) {
+			$eid = (int) $row->entry_id;
+			if ( ! isset( $valid[ $eid ] ) ) {
+				continue;
+			}
+			$uid = (int) substr( $row->meta_key, $prefix_len );
+			if ( $uid > 0 ) {
+				$seen[ $uid ][ $eid ] = true;
+			}
+		}
+	}
+
+	foreach ( $seen as $uid => $set ) {
+		$counts[ $uid ] = count( $set );
+	}
+	return $counts;
+}
+
+/**
+ * Toggle the manual reveal override (admin only).
+ */
+add_action( 'admin_init', 'ejgf_maybe_toggle_reveal' );
+function ejgf_maybe_toggle_reveal() {
+	if ( ! isset( $_POST['ejgf_toggle_reveal'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	check_admin_referer( 'ejgf_reveal', 'ejgf_reveal_nonce' );
+
+	$reveal                   = ( '1' === (string) $_POST['ejgf_toggle_reveal'] );
+	$settings                 = ejgf_get_settings();
+	$settings['force_reveal'] = $reveal;
+	update_option( EJGF_OPTION, $settings );
+
+	wp_safe_redirect(
+		add_query_arg(
+			array( 'page' => EJGF_MENU_SLUG . '-results', 'revealed' => $reveal ? '1' : '0' ),
+			admin_url( 'admin.php' )
+		)
+	);
+	exit;
 }
 
 /* -------------------------------------------------------------------------
