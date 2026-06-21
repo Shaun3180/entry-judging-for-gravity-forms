@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.0
-Stable tag: 0.12.0
+Stable tag: 0.13.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,6 +50,9 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.13.0 =
+* Added `ejgf_results_columns` / `ejgf_results_cell` filters so add-ons can add columns to the Results table.
 
 = 0.12.0 =
 * Added `ejgf_use_default_score_ui` filter and `ejgf_score_ui` action so add-ons can replace the single-score input (e.g. a rubric).

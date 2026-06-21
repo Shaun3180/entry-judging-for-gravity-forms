@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.12.0
+ * Version:     0.13.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -776,13 +776,25 @@ function ejgf_render_results_page() {
 	$score_min = ejgf_get_score_min();
 	$score_max = ejgf_get_score_max();
 
-	echo '<table class="widefat striped" style="max-width:900px;margin-top:12px;">';
+	/**
+	 * Filter extra Results columns. Add-ons return an array of [ column_id => label ];
+	 * each cell is filled via the ejgf_results_cell filter.
+	 *
+	 * @param array $columns
+	 */
+	$extra_cols = (array) apply_filters( 'ejgf_results_columns', array() );
+	$table_max  = empty( $extra_cols ) ? '900px' : '1200px';
+
+	echo '<table class="widefat striped" style="max-width:' . esc_attr( $table_max ) . ';margin-top:12px;">';
 	echo '<thead><tr>';
 	echo '<th style="width:60px;">' . esc_html__( 'Rank', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th>' . esc_html__( 'Entry', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th style="width:180px;">' . esc_html__( 'Average', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th style="width:120px;">' . esc_html__( 'Judges scored', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th>' . esc_html__( 'Scores', 'entry-judging-for-gravity-forms' ) . '</th>';
+	foreach ( $extra_cols as $col_label ) {
+		echo '<th>' . esc_html( $col_label ) . '</th>';
+	}
 	echo '</tr></thead><tbody>';
 
 	$position = 0;
@@ -814,6 +826,17 @@ function ejgf_render_results_page() {
 		echo '<td>' . wp_kses_post( $avg_cell ) . '</td>';
 		echo '<td>' . esc_html( (string) $r['count'] ) . '</td>';
 		echo '<td>' . wp_kses_post( $scores_cell ) . '</td>';
+		foreach ( $extra_cols as $col_id => $col_label ) {
+			/**
+			 * Filter the HTML for an add-on Results cell.
+			 *
+			 * @param string $html
+			 * @param string $col_id   Column identifier.
+			 * @param int    $entry_id Entry ID for this row.
+			 */
+			$cell = apply_filters( 'ejgf_results_cell', '', $col_id, $r['entry_id'] );
+			echo '<td>' . wp_kses_post( $cell ) . '</td>';
+		}
 		echo '</tr>';
 	}
 
