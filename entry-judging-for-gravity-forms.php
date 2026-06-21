@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.7.1
+ * Version:     0.7.2
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,17 +25,8 @@ define( 'EJGF_JUDGE_CAP', 'ejgf_judge' );    // capability that grants access to
 define( 'EJGF_MENU_SLUG', 'entry-judging' );
 define( 'EJGF_OPTION', 'ejgf_settings' );
 
-/* -------------------------------------------------------------------------
- * Translations
- * ---------------------------------------------------------------------- */
-add_action( 'init', 'ejgf_load_textdomain' );
-function ejgf_load_textdomain() {
-	load_plugin_textdomain(
-		'entry-judging-for-gravity-forms',
-		false,
-		dirname( plugin_basename( __FILE__ ) ) . '/languages'
-	);
-}
+// Translations are loaded automatically by WordPress.org for hosted plugins
+// (since WP 4.6), so no manual textdomain loading is needed here.
 
 /* -------------------------------------------------------------------------
  * Settings
@@ -213,7 +204,7 @@ function ejgf_admin_menu() {
  * ---------------------------------------------------------------------- */
 add_action( 'admin_init', 'ejgf_maybe_save_settings' );
 function ejgf_maybe_save_settings() {
-	if ( ! isset( $_POST['ejgf_save_settings'] ) ) {
+	if ( ! isset( $_POST['ejgf_save_settings'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
 		return;
 	}
 	if ( ! current_user_can( 'manage_options' ) ) {
@@ -224,8 +215,8 @@ function ejgf_maybe_save_settings() {
 	$prev    = ejgf_get_settings();
 	$form_id = isset( $_POST['ejgf_form_id'] ) ? absint( wp_unslash( $_POST['ejgf_form_id'] ) ) : 0;
 
-	$min = isset( $_POST['ejgf_score_min'] ) ? (int) wp_unslash( $_POST['ejgf_score_min'] ) : 1;
-	$max = isset( $_POST['ejgf_score_max'] ) ? (int) wp_unslash( $_POST['ejgf_score_max'] ) : 10;
+	$min = isset( $_POST['ejgf_score_min'] ) ? absint( wp_unslash( $_POST['ejgf_score_min'] ) ) : 1;
+	$max = isset( $_POST['ejgf_score_max'] ) ? absint( wp_unslash( $_POST['ejgf_score_max'] ) ) : 10;
 	$min = max( 0, min( $min, 1000 ) );
 	$max = max( $min + 1, min( $max, 1000 ) ); // max must exceed min
 
@@ -233,8 +224,8 @@ function ejgf_maybe_save_settings() {
 	// IDs. This keeps the save correct whether the checkboxes were rendered for
 	// this form (live JS update) or still belong to a previously selected form
 	// (no-JS form switch) — any stale IDs are simply dropped.
-	$raw    = ( isset( $_POST['ejgf_visible_fields'] ) && is_array( $_POST['ejgf_visible_fields'] ) ) ? wp_unslash( $_POST['ejgf_visible_fields'] ) : array();
-	$posted = array_map( 'strval', array_map( 'absint', $raw ) );
+	$raw    = ( isset( $_POST['ejgf_visible_fields'] ) && is_array( $_POST['ejgf_visible_fields'] ) ) ? array_map( 'absint', wp_unslash( $_POST['ejgf_visible_fields'] ) ) : array();
+	$posted = array_map( 'strval', $raw );
 
 	$valid_ids = array();
 	if ( $form_id && class_exists( 'GFAPI' ) ) {
@@ -439,6 +430,7 @@ function ejgf_field_checkboxes_html( $form, $checked_ids ) {
 		$shown      = true;
 		$is_checked = in_array( (string) $field->id, $checked_ids, true );
 		$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
+		/* translators: %d: Gravity Forms field ID. */
 		$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
 		?>
 		<label style="display:block;margin-bottom:6px;">
@@ -514,7 +506,7 @@ function ejgf_get_entry_scores( $form_id ) {
 		: $wpdb->prefix . 'gf_entry_meta';
 
 	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- aggregating scores across all judges; no core API for this.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- aggregating scores across all judges; table name comes from the GF API.
 	$rows = $wpdb->get_results(
 		$wpdb->prepare(
 			"SELECT entry_id, meta_value FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
@@ -587,12 +579,13 @@ function ejgf_render_results_page() {
 	$form = GFAPI::get_form( $form_id );
 	if ( empty( $form ) ) {
 		echo '<div class="notice notice-error"><p>' .
+			/* translators: %d: Gravity Forms form ID. */
 			esc_html( sprintf( __( 'Form #%d not found.', 'entry-judging-for-gravity-forms' ), $form_id ) ) .
 			'</p></div></div>';
 		return;
 	}
 
-	if ( isset( $_GET['revealed'] ) ) {
+	if ( isset( $_GET['revealed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag set by our own redirect.
 		$revealed_flag = sanitize_text_field( wp_unslash( $_GET['revealed'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag set by our own redirect.
 		$msg           = ( '1' === $revealed_flag )
 			? __( 'Results revealed.', 'entry-judging-for-gravity-forms' )
@@ -617,6 +610,7 @@ function ejgf_render_results_page() {
 	$total_entries = count( $entry_ids );
 
 	echo '<p style="color:#646970;">' .
+		/* translators: %s: form title. */
 		esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 		'</p>';
 
@@ -687,6 +681,7 @@ function ejgf_render_results_page() {
 			foreach ( $progress as $p ) {
 				echo '<tr>';
 				echo '<td><strong>' . esc_html( $p['name'] ) . '</strong><br /><span style="color:#646970;">' . esc_html( $p['login'] ) . '</span></td>';
+				/* translators: 1: entries this judge has scored, 2: total entries. */
 				echo '<td>' . esc_html( sprintf( __( '%1$d of %2$d', 'entry-judging-for-gravity-forms' ), $p['count'], $total_entries ) ) . '</td>';
 				echo '<td>' . ( $p['done']
 					? '<span style="color:#00a32a;">&#10003; ' . esc_html__( 'Done', 'entry-judging-for-gravity-forms' ) . '</span>'
@@ -787,6 +782,7 @@ function ejgf_render_results_page() {
 
 		$entry_url      = admin_url( 'admin.php?page=gf_entries&view=entry&id=' . $form_id . '&lid=' . $r['entry_id'] );
 		$scores_cell    = $r['count'] ? esc_html( implode( ', ', array_map( 'intval', $r['scores'] ) ) ) : '&mdash;';
+		/* translators: %d: entry ID. */
 		$entry_label    = sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $r['entry_id'] );
 
 		echo '<tr>';
@@ -837,7 +833,7 @@ function ejgf_judge_scored_counts( $form_id, $entry_ids ) {
 		: $wpdb->prefix . 'gf_entry_meta';
 
 	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- per-judge completion counts; no core API for this.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- per-judge completion counts; table name comes from the GF API.
 	$rows = $wpdb->get_results(
 		$wpdb->prepare(
 			"SELECT entry_id, meta_key FROM {$table} WHERE form_id = %d AND meta_key LIKE %s AND meta_value <> ''", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
@@ -873,7 +869,7 @@ function ejgf_judge_scored_counts( $form_id, $entry_ids ) {
  */
 add_action( 'admin_init', 'ejgf_maybe_toggle_reveal' );
 function ejgf_maybe_toggle_reveal() {
-	if ( ! isset( $_POST['ejgf_toggle_reveal'] ) ) {
+	if ( ! isset( $_POST['ejgf_toggle_reveal'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
 		return;
 	}
 	if ( ! current_user_can( 'manage_options' ) ) {
@@ -910,7 +906,7 @@ function ejgf_candidate_users() {
 
 add_action( 'admin_init', 'ejgf_maybe_save_judges' );
 function ejgf_maybe_save_judges() {
-	if ( ! isset( $_POST['ejgf_save_judges'] ) ) {
+	if ( ! isset( $_POST['ejgf_save_judges'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
 		return;
 	}
 	if ( ! current_user_can( 'manage_options' ) ) {
@@ -1019,7 +1015,7 @@ function ejgf_render_judges_page() {
  * ---------------------------------------------------------------------- */
 add_action( 'admin_init', 'ejgf_maybe_save' );
 function ejgf_maybe_save() {
-	if ( ! isset( $_POST['ejgf_save'] ) ) {
+	if ( ! isset( $_POST['ejgf_save'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
 		return;
 	}
 	if ( ! ejgf_current_user_can_judge() ) {
@@ -1031,7 +1027,7 @@ function ejgf_maybe_save() {
 	$entry_id = isset( $_POST['ejgf_entry_id'] ) ? absint( wp_unslash( $_POST['ejgf_entry_id'] ) ) : 0;
 	$user_id  = get_current_user_id();
 	$meta_key = EJGF_META_PREFIX . $user_id;
-	$raw      = isset( $_POST['ejgf_score'] ) ? trim( (string) wp_unslash( $_POST['ejgf_score'] ) ) : '';
+	$raw      = isset( $_POST['ejgf_score'] ) ? sanitize_text_field( wp_unslash( $_POST['ejgf_score'] ) ) : '';
 
 	if ( $entry_id ) {
 		if ( '' === $raw ) {
@@ -1062,7 +1058,7 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 	?>
 	<div class="ejgf-card" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
 		<div style="color:#646970;font-size:12px;margin-bottom:10px;">
-			<?php echo esc_html( sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $entry['id'] ) ); ?>
+			<?php /* translators: %d: entry ID. */ echo esc_html( sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $entry['id'] ) ); ?>
 		</div>
 
 		<?php
@@ -1094,7 +1090,7 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 			<input type="hidden" name="ejgf_entry_id" value="<?php echo esc_attr( $entry['id'] ); ?>" />
 
 			<label for="ejgf_score_<?php echo esc_attr( $entry['id'] ); ?>" style="font-weight:600;">
-				<?php echo esc_html( sprintf( __( 'Score (%1$d&ndash;%2$d):', 'entry-judging-for-gravity-forms' ), $min, $max ) ); ?>
+				<?php /* translators: 1: minimum score, 2: maximum score. */ echo esc_html( sprintf( __( 'Score (%1$d&ndash;%2$d):', 'entry-judging-for-gravity-forms' ), $min, $max ) ); ?>
 			</label>
 
 			<input
@@ -1155,6 +1151,7 @@ function ejgf_render_page() {
 	$form = GFAPI::get_form( $form_id );
 	if ( empty( $form ) ) {
 		echo '<div class="notice notice-error"><p>' .
+			/* translators: %d: Gravity Forms form ID. */
 			esc_html( sprintf( __( 'Form #%d not found.', 'entry-judging-for-gravity-forms' ), $form_id ) ) .
 			'</p></div></div>';
 		return;
@@ -1166,6 +1163,7 @@ function ejgf_render_page() {
 	}
 
 	echo '<p style="color:#646970;">' .
+		/* translators: %s: form title. */
 		esc_html( sprintf( __( 'Scoring: %s. Submitter and nominee identities are hidden.', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 		'</p>';
 

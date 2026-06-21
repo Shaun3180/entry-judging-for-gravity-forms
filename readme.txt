@@ -2,13 +2,13 @@
 Contributors: shaun3180
 Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
-Tested up to: 6.8
+Tested up to: 7.0
 Requires PHP: 7.0
-Stable tag: 0.7.1
+Stable tag: 0.7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Blind, anonymous judging of Gravity Forms entries. Judges score submissions with identifying fields hidden, and each judge's score is stored independently.
+Blind, anonymous judging of Gravity Forms entries — judges score submissions with identifying fields hidden.
 
 == Description ==
 
@@ -50,6 +50,10 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.7.2 =
+* Resolved Plugin Check findings: added translators comments, tightened input sanitizing, and removed the discouraged textdomain loader.
+* Shortened the readme short description.
 
 = 0.7.1 =
 * Hardening: consistent input unslashing/sanitizing and output escaping throughout.
