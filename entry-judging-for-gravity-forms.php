@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.6.0
+ * Version:     0.7.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -522,6 +522,26 @@ function ejgf_get_entry_scores( $form_id ) {
 	return $scores;
 }
 
+/**
+ * Dependency-free horizontal bar showing an average within the score scale.
+ *
+ * @param float $avg Average score.
+ * @param int   $min Scale minimum.
+ * @param int   $max Scale maximum.
+ * @return string HTML.
+ */
+function ejgf_score_bar_html( $avg, $min, $max ) {
+	$range = $max - $min;
+	$frac  = ( $range > 0 ) ? ( $avg - $min ) / $range : 0;
+	$frac  = max( 0, min( 1, $frac ) );
+	$pct   = (int) round( $frac * 100 );
+
+	$out  = '<div style="background:#f0f0f1;border-radius:3px;height:8px;width:100%;max-width:150px;overflow:hidden;margin-top:4px;">';
+	$out .= '<div style="background:#2271b1;height:8px;width:' . $pct . '%;"></div>';
+	$out .= '</div>';
+	return $out;
+}
+
 function ejgf_render_results_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
@@ -721,11 +741,14 @@ function ejgf_render_results_page() {
 		}
 	);
 
+	$score_min = ejgf_get_score_min();
+	$score_max = ejgf_get_score_max();
+
 	echo '<table class="widefat striped" style="max-width:900px;margin-top:12px;">';
 	echo '<thead><tr>';
 	echo '<th style="width:60px;">' . esc_html__( 'Rank', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th>' . esc_html__( 'Entry', 'entry-judging-for-gravity-forms' ) . '</th>';
-	echo '<th style="width:90px;">' . esc_html__( 'Average', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th style="width:180px;">' . esc_html__( 'Average', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th style="width:120px;">' . esc_html__( 'Judges scored', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '<th>' . esc_html__( 'Scores', 'entry-judging-for-gravity-forms' ) . '</th>';
 	echo '</tr></thead><tbody>';
@@ -742,7 +765,7 @@ function ejgf_render_results_page() {
 				$prev_avg = $r['avg'];
 			}
 			$rank_cell = esc_html( (string) $rank );
-			$avg_cell  = esc_html( number_format( $r['avg'], 2 ) );
+			$avg_cell  = '<strong>' . esc_html( number_format( $r['avg'], 2 ) ) . '</strong>' . ejgf_score_bar_html( $r['avg'], $score_min, $score_max );
 		} else {
 			$rank_cell = '&mdash;';
 			$avg_cell  = '&mdash;';
