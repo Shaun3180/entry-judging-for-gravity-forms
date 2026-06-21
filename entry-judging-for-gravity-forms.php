@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.4.0
+ * Version:     0.5.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -174,6 +174,15 @@ function ejgf_admin_menu() {
 		'manage_options',
 		EJGF_MENU_SLUG . '-judges',
 		'ejgf_render_judges_page'
+	);
+
+	add_submenu_page(
+		EJGF_MENU_SLUG,
+		__( 'Results', 'entry-judging-for-gravity-forms' ),
+		__( 'Results', 'entry-judging-for-gravity-forms' ),
+		'manage_options',
+		EJGF_MENU_SLUG . '-results',
+		'ejgf_render_results_page'
 	);
 
 	add_submenu_page(
@@ -457,6 +466,200 @@ function ejgf_ajax_form_fields() {
 		: ejgf_default_visible_for_form( $form );
 
 	wp_send_json_success( array( 'html' => ejgf_field_checkboxes_html( $form, $checked ) ) );
+}
+
+/* -------------------------------------------------------------------------
+ * Results (aggregation + ranked table) — admin only
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Collect every stored score for a form, keyed by entry ID.
+ *
+ * One query against the Gravity Forms entry-meta table picks up all judges'
+ * scores regardless of who they are.
+ *
+ * @param int $form_id Form ID.
+ * @return array<int,int[]> entry_id => list of integer scores.
+ */
+function ejgf_get_entry_scores( $form_id ) {
+	global $wpdb;
+	$scores = array();
+	if ( ! $form_id ) {
+		return $scores;
+	}
+
+	$table = method_exists( 'GFFormsModel', 'get_entry_meta_table_name' )
+		? GFFormsModel::get_entry_meta_table_name()
+		: $wpdb->prefix . 'gf_entry_meta';
+
+	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT entry_id, meta_value FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			$form_id,
+			$like
+		)
+	);
+
+	if ( $rows ) {
+		foreach ( $rows as $row ) {
+			if ( null === $row->meta_value || '' === $row->meta_value ) {
+				continue;
+			}
+			$scores[ (int) $row->entry_id ][] = (int) $row->meta_value;
+		}
+	}
+
+	return $scores;
+}
+
+function ejgf_render_results_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	echo '<div class="wrap">';
+	echo '<h1>' . esc_html__( 'Results', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	if ( ! class_exists( 'GFAPI' ) ) {
+		echo '<div class="notice notice-error"><p>' .
+			esc_html__( 'Gravity Forms must be active to view results.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div></div>';
+		return;
+	}
+
+	$form_id = ejgf_get_form_id();
+	if ( ! $form_id ) {
+		$settings_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-settings' );
+		echo '<div class="notice notice-warning"><p>' .
+			wp_kses_post(
+				sprintf(
+					/* translators: %s: settings page URL */
+					__( 'No form has been selected yet. <a href="%s">Choose one in Settings</a>.', 'entry-judging-for-gravity-forms' ),
+					esc_url( $settings_url )
+				)
+			) . '</p></div></div>';
+		return;
+	}
+
+	$form = GFAPI::get_form( $form_id );
+	if ( empty( $form ) ) {
+		echo '<div class="notice notice-error"><p>' .
+			esc_html( sprintf( __( 'Form #%d not found.', 'entry-judging-for-gravity-forms' ), $form_id ) ) .
+			'</p></div></div>';
+		return;
+	}
+
+	$entries = GFAPI::get_entries(
+		$form_id,
+		array(),
+		null,
+		array( 'offset' => 0, 'page_size' => 500 )
+	);
+	if ( is_wp_error( $entries ) ) {
+		$entries = array();
+	}
+
+	$scores_by_entry = ejgf_get_entry_scores( $form_id );
+
+	$rows = array();
+	foreach ( $entries as $entry ) {
+		$eid    = (int) $entry['id'];
+		$scores = isset( $scores_by_entry[ $eid ] ) ? $scores_by_entry[ $eid ] : array();
+		$count  = count( $scores );
+		$rows[] = array(
+			'entry_id' => $eid,
+			'count'    => $count,
+			'avg'      => $count ? array_sum( $scores ) / $count : null,
+			'scores'   => $scores,
+		);
+	}
+
+	// Scored entries first (highest average first), unscored at the bottom.
+	usort(
+		$rows,
+		function ( $a, $b ) {
+			$a_has = ( null !== $a['avg'] );
+			$b_has = ( null !== $b['avg'] );
+			if ( $a_has !== $b_has ) {
+				return $a_has ? -1 : 1;
+			}
+			if ( $a_has && $a['avg'] !== $b['avg'] ) {
+				return ( $a['avg'] < $b['avg'] ) ? 1 : -1;
+			}
+			if ( $a['count'] !== $b['count'] ) {
+				return ( $a['count'] < $b['count'] ) ? 1 : -1;
+			}
+			return $b['entry_id'] - $a['entry_id'];
+		}
+	);
+
+	$total_entries = count( $rows );
+	$scored_count  = 0;
+	foreach ( $rows as $r ) {
+		if ( $r['count'] ) {
+			$scored_count++;
+		}
+	}
+
+	echo '<p style="color:#646970;">' .
+		esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) . '<br />' .
+		esc_html(
+			sprintf(
+				/* translators: 1: total entries, 2: number scored */
+				_n( '%1$d entry, %2$d scored.', '%1$d entries, %2$d scored.', $total_entries, 'entry-judging-for-gravity-forms' ),
+				$total_entries,
+				$scored_count
+			)
+		) . '</p>';
+
+	if ( empty( $rows ) ) {
+		echo '<p>' . esc_html__( 'No entries yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+		return;
+	}
+
+	echo '<table class="widefat striped" style="max-width:900px;margin-top:12px;">';
+	echo '<thead><tr>';
+	echo '<th style="width:60px;">' . esc_html__( 'Rank', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th>' . esc_html__( 'Entry', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th style="width:90px;">' . esc_html__( 'Average', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th style="width:120px;">' . esc_html__( 'Judges scored', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th>' . esc_html__( 'Scores', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '</tr></thead><tbody>';
+
+	$position = 0;
+	$rank     = 0;
+	$prev_avg = null;
+	foreach ( $rows as $r ) {
+		$position++;
+
+		if ( null !== $r['avg'] ) {
+			if ( null === $prev_avg || $r['avg'] !== $prev_avg ) {
+				$rank     = $position; // competition ranking (ties share a rank)
+				$prev_avg = $r['avg'];
+			}
+			$rank_cell = esc_html( (string) $rank );
+			$avg_cell  = esc_html( number_format( $r['avg'], 2 ) );
+		} else {
+			$rank_cell = '&mdash;';
+			$avg_cell  = '&mdash;';
+		}
+
+		$entry_url      = admin_url( 'admin.php?page=gf_entries&view=entry&id=' . $form_id . '&lid=' . $r['entry_id'] );
+		$scores_cell    = $r['count'] ? esc_html( implode( ', ', array_map( 'intval', $r['scores'] ) ) ) : '&mdash;';
+		$entry_label    = sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $r['entry_id'] );
+
+		echo '<tr>';
+		echo '<td>' . wp_kses_post( $rank_cell ) . '</td>';
+		echo '<td><a href="' . esc_url( $entry_url ) . '">' . esc_html( $entry_label ) . '</a></td>';
+		echo '<td>' . wp_kses_post( $avg_cell ) . '</td>';
+		echo '<td>' . esc_html( (string) $r['count'] ) . '</td>';
+		echo '<td>' . wp_kses_post( $scores_cell ) . '</td>';
+		echo '</tr>';
+	}
+
+	echo '</tbody></table>';
+	echo '</div>';
 }
 
 /* -------------------------------------------------------------------------
