@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.11.0
+ * Version:     0.12.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -1186,6 +1186,7 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 		}
 		?>
 
+		<?php if ( apply_filters( 'ejgf_use_default_score_ui', true, $form, $entry ) ) : ?>
 		<form method="post" style="margin-top:14px;border-top:1px solid #f0f0f1;padding-top:14px;display:flex;align-items:center;gap:10px;">
 			<?php wp_nonce_field( 'ejgf_score', 'ejgf_nonce' ); ?>
 			<input type="hidden" name="ejgf_entry_id" value="<?php echo esc_attr( $entry['id'] ); ?>" />
@@ -1215,6 +1216,19 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 				<span class="ejgf-scored-static" style="color:#00a32a;font-size:12px;">&#10003; <?php esc_html_e( 'scored', 'entry-judging-for-gravity-forms' ); ?></span>
 			<?php endif; ?>
 		</form>
+		<?php else : ?>
+			<?php
+			/**
+			 * Render an alternative per-entry scoring UI in place of the default
+			 * single-score input — used by the Pro rubric builder.
+			 *
+			 * @param array  $form          Gravity Forms form object.
+			 * @param array  $entry         Gravity Forms entry.
+			 * @param string $current_score The judge's current stored score.
+			 */
+			do_action( 'ejgf_score_ui', $form, $entry, $current_score );
+			?>
+		<?php endif; ?>
 
 		<?php
 		/**
