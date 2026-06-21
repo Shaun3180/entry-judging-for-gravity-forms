@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.8.0
+ * Version:     0.9.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -57,7 +57,15 @@ function ejgf_get_settings() {
 }
 
 function ejgf_get_form_id() {
-	return (int) ejgf_get_settings()['form_id'];
+	/**
+	 * Filter the active form being judged.
+	 *
+	 * Add-ons (e.g. multi-form support) can override the single configured form
+	 * at runtime — for example, based on a per-user "active form" selection.
+	 *
+	 * @param int $form_id The configured form ID.
+	 */
+	return (int) apply_filters( 'ejgf_active_form_id', (int) ejgf_get_settings()['form_id'] );
 }
 
 function ejgf_get_score_min() {
@@ -554,6 +562,9 @@ function ejgf_render_results_page() {
 
 	echo '<div class="wrap">';
 	echo '<h1>' . esc_html__( 'Results', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	/** Fires near the top of the Results page; add-ons can render a form switcher. */
+	do_action( 'ejgf_results_top' );
 
 	if ( ! class_exists( 'GFAPI' ) ) {
 		echo '<div class="notice notice-error"><p>' .
@@ -1139,6 +1150,9 @@ function ejgf_render_page() {
 
 	echo '<div class="wrap">';
 	echo '<h1>' . esc_html__( 'Judging', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	/** Fires near the top of the Judging page; add-ons can render a form switcher. */
+	do_action( 'ejgf_judging_top' );
 
 	$form_id       = ejgf_get_form_id();
 	$can_configure = current_user_can( 'manage_options' );
