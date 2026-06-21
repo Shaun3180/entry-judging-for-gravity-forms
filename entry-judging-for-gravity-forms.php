@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.10.0
+ * Version:     0.11.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -69,11 +69,23 @@ function ejgf_get_form_id() {
 }
 
 function ejgf_get_score_min() {
-	return (int) ejgf_get_settings()['score_min'];
+	/**
+	 * Filter the minimum score for the active form.
+	 *
+	 * @param int $min     Configured minimum.
+	 * @param int $form_id Active form ID.
+	 */
+	return (int) apply_filters( 'ejgf_score_min', (int) ejgf_get_settings()['score_min'], ejgf_get_form_id() );
 }
 
 function ejgf_get_score_max() {
-	return (int) ejgf_get_settings()['score_max'];
+	/**
+	 * Filter the maximum score for the active form.
+	 *
+	 * @param int $max     Configured maximum.
+	 * @param int $form_id Active form ID.
+	 */
+	return (int) apply_filters( 'ejgf_score_max', (int) ejgf_get_settings()['score_max'], ejgf_get_form_id() );
 }
 
 /**
