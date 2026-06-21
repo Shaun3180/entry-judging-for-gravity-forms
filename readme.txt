@@ -1,0 +1,62 @@
+=== Entry Judging for Gravity Forms ===
+Contributors: shaun3180
+Tags: gravity forms, judging, scoring, contest, blind review
+Requires at least: 5.9
+Tested up to: 6.8
+Requires PHP: 7.0
+Stable tag: 0.3.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Blind, anonymous judging of Gravity Forms entries. Judges score submissions with identifying fields hidden, and each judge's score is stored independently.
+
+== Description ==
+
+Entry Judging for Gravity Forms turns any Gravity Forms form into a fair, anonymous scoring panel — built for photo contests, scholarships, awards, and committee reviews.
+
+Judges see entries with the submitter's identity hidden and assign a numeric score. Each judge's score is recorded separately, so no judge can see or overwrite another's.
+
+**Features**
+
+* Blind review — Name and Email fields are hidden from judges by default.
+* Per-judge scoring — every judge saves their own score per entry.
+* Judge roles — designate any WordPress user as a judge without granting admin access.
+* Form picker — choose which form is being judged (one at a time).
+* Configurable score scale — set the min and max of the numeric scale (e.g. 1 to 10).
+* Field selection — show judges only the fields that actually need evaluation.
+
+This plugin requires Gravity Forms to be installed and active.
+
+== Installation ==
+
+1. Upload the `entry-judging-for-gravity-forms` folder to `/wp-content/plugins/`.
+2. Activate the plugin through the **Plugins** screen in WordPress.
+3. Go to **Judging > Settings** to choose the form, score scale, and judge-visible fields.
+4. Go to **Judging > Judges** to assign which users can score.
+5. Judges score entries under the **Judging** menu.
+
+== Frequently Asked Questions ==
+
+= Does this require Gravity Forms? =
+
+Yes. Gravity Forms must be installed and active.
+
+= Can judges see each other's scores? =
+
+No. Each judge's score is stored independently and is not shown to other judges.
+
+= Can a judge see who submitted an entry? =
+
+Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
+
+== Changelog ==
+
+= 0.3.0 =
+* Added Settings page: form picker, configurable score scale, and judge-visible field selection.
+
+= 0.2.0 =
+* Added judge capability and a Judges assignment screen.
+* Renamed plugin to Entry Judging for Gravity Forms.
+
+= 0.1.0 =
+* Initial blind scoring screen (single numeric score per judge per entry).

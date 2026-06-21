@@ -1,0 +1,643 @@
+<?php
+/**
+ * Plugin Name: Entry Judging for Gravity Forms
+ * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
+ * Version:     0.3.0
+ * Author:      NoCo Web Dev
+ * License:     GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: entry-judging-for-gravity-forms
+ * Requires Plugins: gravityforms
+ *
+ * ROADMAP. Remaining stubs are marked TODO and get replaced in later phases
+ * (reveal-when-complete, aggregation/ranked results).
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/* -------------------------------------------------------------------------
+ * Config
+ * ---------------------------------------------------------------------- */
+define( 'EJGF_META_PREFIX', '_ejgf_score_' );
+define( 'EJGF_JUDGE_CAP', 'ejgf_judge' );    // capability that grants access to the scoring screen
+define( 'EJGF_MENU_SLUG', 'entry-judging' );
+define( 'EJGF_OPTION', 'ejgf_settings' );
+
+/* -------------------------------------------------------------------------
+ * Settings
+ *
+ * Stored as a single option array so we add fields later without new options.
+ *   form_id        int      selected Gravity Forms form (0 = none chosen yet)
+ *   score_min      int      bottom of the score scale
+ *   score_max      int      top of the score scale
+ *   visible_fields string[] field IDs judges may see (empty = auto default:
+ *                           every input field except Name/Email types)
+ * ---------------------------------------------------------------------- */
+function ejgf_default_settings() {
+	return array(
+		'form_id'        => 0,
+		'score_min'      => 1,
+		'score_max'      => 10,
+		'visible_fields' => array(),
+	);
+}
+
+function ejgf_get_settings() {
+	$saved = get_option( EJGF_OPTION, array() );
+	if ( ! is_array( $saved ) ) {
+		$saved = array();
+	}
+	return wp_parse_args( $saved, ejgf_default_settings() );
+}
+
+function ejgf_get_form_id() {
+	return (int) ejgf_get_settings()['form_id'];
+}
+
+function ejgf_get_score_min() {
+	return (int) ejgf_get_settings()['score_min'];
+}
+
+function ejgf_get_score_max() {
+	return (int) ejgf_get_settings()['score_max'];
+}
+
+/**
+ * Effective list of field IDs (as strings) shown to judges for a given form.
+ *
+ * When the admin has saved an explicit whitelist we use it; otherwise we fall
+ * back to a sensible default: every input field except Name and Email types,
+ * which keeps blind review working out of the box.
+ */
+function ejgf_visible_field_ids( $form ) {
+	$settings   = ejgf_get_settings();
+	$configured = array_filter( array_map( 'strval', (array) $settings['visible_fields'] ), 'strlen' );
+
+	if ( ! empty( $configured ) ) {
+		$visible = array_values( $configured );
+	} else {
+		$blind_types = array( 'name', 'email' );
+		$visible     = array();
+		foreach ( $form['fields'] as $field ) {
+			if ( ! empty( $field->displayOnly ) ) {
+				continue;
+			}
+			if ( in_array( $field->type, $blind_types, true ) ) {
+				continue;
+			}
+			$visible[] = (string) $field->id;
+		}
+	}
+
+	/**
+	 * Filter the list of field IDs shown to judges.
+	 *
+	 * @param string[] $visible Field IDs as strings.
+	 * @param array    $form    Gravity Forms form object.
+	 */
+	return apply_filters( 'ejgf_visible_field_ids', $visible, $form );
+}
+
+/* -------------------------------------------------------------------------
+ * Activation / uninstall: manage the judge capability and stored settings.
+ * ---------------------------------------------------------------------- */
+register_activation_hook( __FILE__, 'ejgf_activate' );
+function ejgf_activate() {
+	$role = get_role( 'administrator' );
+	if ( $role && ! $role->has_cap( EJGF_JUDGE_CAP ) ) {
+		$role->add_cap( EJGF_JUDGE_CAP );
+	}
+}
+
+register_uninstall_hook( __FILE__, 'ejgf_uninstall' );
+function ejgf_uninstall() {
+	$role = get_role( 'administrator' );
+	if ( $role ) {
+		$role->remove_cap( EJGF_JUDGE_CAP );
+	}
+	$judges = get_users(
+		array(
+			'capability' => EJGF_JUDGE_CAP,
+			'fields'     => array( 'ID' ),
+		)
+	);
+	foreach ( $judges as $judge ) {
+		$user = new WP_User( $judge->ID );
+		$user->remove_cap( EJGF_JUDGE_CAP );
+	}
+
+	delete_option( EJGF_OPTION );
+}
+
+/**
+ * Whether the current user may score entries.
+ */
+function ejgf_current_user_can_judge() {
+	return current_user_can( EJGF_JUDGE_CAP ) || current_user_can( 'manage_options' );
+}
+
+/* -------------------------------------------------------------------------
+ * Bail gracefully if Gravity Forms isn't active
+ * ---------------------------------------------------------------------- */
+add_action( 'admin_init', 'ejgf_check_dependency' );
+function ejgf_check_dependency() {
+	if ( ! class_exists( 'GFAPI' ) ) {
+		add_action( 'admin_notices', function () {
+			echo '<div class="notice notice-error"><p>';
+			echo esc_html__( 'Entry Judging for Gravity Forms requires Gravity Forms to be active.', 'entry-judging-for-gravity-forms' );
+			echo '</p></div>';
+		} );
+	}
+}
+
+/* -------------------------------------------------------------------------
+ * Admin menu
+ * ---------------------------------------------------------------------- */
+add_action( 'admin_menu', 'ejgf_admin_menu' );
+function ejgf_admin_menu() {
+	add_menu_page(
+		__( 'Judging', 'entry-judging-for-gravity-forms' ),
+		__( 'Judging', 'entry-judging-for-gravity-forms' ),
+		EJGF_JUDGE_CAP,              // judges + admins (admins hold this cap via their role)
+		EJGF_MENU_SLUG,
+		'ejgf_render_page',
+		'dashicons-awards',
+		30
+	);
+
+	add_submenu_page(
+		EJGF_MENU_SLUG,
+		__( 'Judges', 'entry-judging-for-gravity-forms' ),
+		__( 'Judges', 'entry-judging-for-gravity-forms' ),
+		'manage_options',
+		EJGF_MENU_SLUG . '-judges',
+		'ejgf_render_judges_page'
+	);
+
+	add_submenu_page(
+		EJGF_MENU_SLUG,
+		__( 'Settings', 'entry-judging-for-gravity-forms' ),
+		__( 'Settings', 'entry-judging-for-gravity-forms' ),
+		'manage_options',
+		EJGF_MENU_SLUG . '-settings',
+		'ejgf_render_settings_page'
+	);
+}
+
+/* -------------------------------------------------------------------------
+ * Settings page
+ * ---------------------------------------------------------------------- */
+add_action( 'admin_init', 'ejgf_maybe_save_settings' );
+function ejgf_maybe_save_settings() {
+	if ( ! isset( $_POST['ejgf_save_settings'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	check_admin_referer( 'ejgf_settings', 'ejgf_settings_nonce' );
+
+	$prev    = ejgf_get_settings();
+	$form_id = isset( $_POST['ejgf_form_id'] ) ? absint( $_POST['ejgf_form_id'] ) : 0;
+
+	$min = isset( $_POST['ejgf_score_min'] ) ? (int) $_POST['ejgf_score_min'] : 1;
+	$max = isset( $_POST['ejgf_score_max'] ) ? (int) $_POST['ejgf_score_max'] : 10;
+	$min = max( 0, min( $min, 1000 ) );
+	$max = max( $min + 1, min( $max, 1000 ) ); // max must exceed min
+
+	// Honor the field whitelist only when the form is unchanged; switching forms
+	// invalidates the old field IDs, so reset to the auto default.
+	$form_changed = ( $form_id !== (int) $prev['form_id'] );
+	if ( $form_changed ) {
+		$visible = array();
+	} else {
+		$raw     = ( isset( $_POST['ejgf_visible_fields'] ) && is_array( $_POST['ejgf_visible_fields'] ) ) ? $_POST['ejgf_visible_fields'] : array();
+		$ids     = array_map( 'strval', array_map( 'absint', $raw ) );
+		$visible = array_values( array_filter( $ids, function ( $v ) { return '' !== $v && '0' !== $v; } ) );
+	}
+
+	update_option(
+		EJGF_OPTION,
+		array(
+			'form_id'        => $form_id,
+			'score_min'      => $min,
+			'score_max'      => $max,
+			'visible_fields' => $visible,
+		)
+	);
+
+	$args = array( 'page' => EJGF_MENU_SLUG . '-settings', 'settings_saved' => '1' );
+	if ( $form_changed ) {
+		$args['form_changed'] = '1';
+	}
+	wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+	exit;
+}
+
+function ejgf_render_settings_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	echo '<div class="wrap">';
+	echo '<h1>' . esc_html__( 'Judging Settings', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	if ( ! class_exists( 'GFAPI' ) ) {
+		echo '<div class="notice notice-error"><p>' .
+			esc_html__( 'Gravity Forms must be active to configure judging.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div></div>';
+		return;
+	}
+
+	if ( isset( $_GET['settings_saved'] ) ) {
+		echo '<div class="notice notice-success is-dismissible"><p>' .
+			esc_html__( 'Settings saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+	}
+	if ( isset( $_GET['form_changed'] ) ) {
+		echo '<div class="notice notice-warning is-dismissible"><p>' .
+			esc_html__( 'Form changed. Judge-visible fields were reset to the default (all fields except Name and Email). Review and save the selection below.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div>';
+	}
+
+	$settings   = ejgf_get_settings();
+	$forms      = GFAPI::get_forms( true ); // active forms only
+	$current_id = (int) $settings['form_id'];
+
+	echo '<form method="post">';
+	wp_nonce_field( 'ejgf_settings', 'ejgf_settings_nonce' );
+	echo '<table class="form-table" role="presentation"><tbody>';
+
+	// Form picker.
+	echo '<tr><th scope="row"><label for="ejgf_form_id">' . esc_html__( 'Form to judge', 'entry-judging-for-gravity-forms' ) . '</label></th><td>';
+	if ( empty( $forms ) ) {
+		echo '<p>' . esc_html__( 'No active Gravity Forms forms found. Create a form first.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	} else {
+		echo '<select name="ejgf_form_id" id="ejgf_form_id">';
+		echo '<option value="0">' . esc_html__( '— Select a form —', 'entry-judging-for-gravity-forms' ) . '</option>';
+		foreach ( $forms as $f ) {
+			printf(
+				'<option value="%1$d" %2$s>%3$s</option>',
+				(int) $f['id'],
+				selected( $current_id, (int) $f['id'], false ),
+				esc_html( $f['title'] )
+			);
+		}
+		echo '</select>';
+		echo '<p class="description">' . esc_html__( 'One form is judged at a time. Changing this resets the field selection below.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	}
+	echo '</td></tr>';
+
+	// Score scale.
+	echo '<tr><th scope="row">' . esc_html__( 'Score scale', 'entry-judging-for-gravity-forms' ) . '</th><td>';
+	echo '<label>' . esc_html__( 'Min', 'entry-judging-for-gravity-forms' ) . ' <input type="number" name="ejgf_score_min" value="' . esc_attr( $settings['score_min'] ) . '" style="width:80px;" /></label> ';
+	echo '&nbsp;<label>' . esc_html__( 'Max', 'entry-judging-for-gravity-forms' ) . ' <input type="number" name="ejgf_score_max" value="' . esc_attr( $settings['score_max'] ) . '" style="width:80px;" /></label>';
+	echo '<p class="description">' . esc_html__( 'The numeric range each judge can assign per entry (e.g. 1 to 10). Max must be greater than Min.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	echo '</td></tr>';
+
+	// Field selection (only meaningful once a form is chosen).
+	echo '<tr><th scope="row">' . esc_html__( 'Fields shown to judges', 'entry-judging-for-gravity-forms' ) . '</th><td>';
+	if ( $current_id ) {
+		$form = GFAPI::get_form( $current_id );
+		if ( empty( $form ) ) {
+			echo '<p>' . esc_html__( 'The selected form could not be loaded.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		} else {
+			$visible = array_map( 'strval', ejgf_visible_field_ids( $form ) );
+			$shown   = false;
+			echo '<fieldset>';
+			foreach ( $form['fields'] as $field ) {
+				if ( ! empty( $field->displayOnly ) ) {
+					continue; // skip section breaks, HTML blocks, page breaks
+				}
+				$shown      = true;
+				$is_checked = in_array( (string) $field->id, $visible, true );
+				$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
+				$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
+				?>
+				<label style="display:block;margin-bottom:6px;">
+					<input type="checkbox" name="ejgf_visible_fields[]" value="<?php echo esc_attr( $field->id ); ?>" <?php checked( $is_checked ); ?> />
+					<?php echo esc_html( $label ); ?>
+					<span style="color:#646970;">(<?php echo esc_html( $field->type ); ?>)</span>
+					<?php if ( $is_id ) : ?>
+						<span style="color:#b32d2e;font-size:12px;">&mdash; <?php esc_html_e( 'identifying field; leave unchecked to keep judging blind', 'entry-judging-for-gravity-forms' ); ?></span>
+					<?php endif; ?>
+				</label>
+				<?php
+			}
+			echo '</fieldset>';
+			if ( ! $shown ) {
+				echo '<p>' . esc_html__( 'This form has no scorable fields.', 'entry-judging-for-gravity-forms' ) . '</p>';
+			} else {
+				echo '<p class="description">' . esc_html__( 'Check only the fields judges need to evaluate. Everything else stays hidden.', 'entry-judging-for-gravity-forms' ) . '</p>';
+			}
+		}
+	} else {
+		echo '<p class="description">' . esc_html__( 'Choose a form and save to pick which of its fields judges can see.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	}
+	echo '</td></tr>';
+
+	echo '</tbody></table>';
+	echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
+		esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
+	echo '</form>';
+	echo '</div>';
+}
+
+/* -------------------------------------------------------------------------
+ * Judge assignment
+ * ---------------------------------------------------------------------- */
+function ejgf_candidate_users() {
+	return get_users(
+		array(
+			'orderby'      => 'display_name',
+			'order'        => 'ASC',
+			'role__not_in' => array( 'administrator' ),
+		)
+	);
+}
+
+add_action( 'admin_init', 'ejgf_maybe_save_judges' );
+function ejgf_maybe_save_judges() {
+	if ( ! isset( $_POST['ejgf_save_judges'] ) ) {
+		return;
+	}
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	check_admin_referer( 'ejgf_judges', 'ejgf_judges_nonce' );
+
+	$checked = ( isset( $_POST['ejgf_judges'] ) && is_array( $_POST['ejgf_judges'] ) )
+		? array_map( 'absint', wp_unslash( $_POST['ejgf_judges'] ) )
+		: array();
+
+	foreach ( ejgf_candidate_users() as $candidate ) {
+		$user     = new WP_User( $candidate->ID );
+		$is_judge = $user->has_cap( EJGF_JUDGE_CAP );
+		$want     = in_array( $candidate->ID, $checked, true );
+
+		if ( $want && ! $is_judge ) {
+			$user->add_cap( EJGF_JUDGE_CAP );
+		} elseif ( ! $want && $is_judge ) {
+			$user->remove_cap( EJGF_JUDGE_CAP );
+		}
+	}
+
+	wp_safe_redirect(
+		add_query_arg(
+			array( 'page' => EJGF_MENU_SLUG . '-judges', 'judges_saved' => '1' ),
+			admin_url( 'admin.php' )
+		)
+	);
+	exit;
+}
+
+function ejgf_render_judges_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	echo '<div class="wrap">';
+	echo '<h1>' . esc_html__( 'Judges', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	if ( isset( $_GET['judges_saved'] ) ) {
+		echo '<div class="notice notice-success is-dismissible"><p>' .
+			esc_html__( 'Judges updated.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+	}
+
+	echo '<p style="color:#646970;max-width:780px;">' .
+		esc_html__( 'Select which users can score entries on the Judging screen. Administrators always have access and are not listed here.', 'entry-judging-for-gravity-forms' ) .
+		'</p>';
+
+	$candidates = ejgf_candidate_users();
+
+	if ( empty( $candidates ) ) {
+		echo '<p>' .
+			esc_html__( 'No non-administrator users found. Create a WordPress user account for each judge first, then return here to assign them.', 'entry-judging-for-gravity-forms' ) .
+			'</p></div>';
+		return;
+	}
+
+	echo '<form method="post">';
+	wp_nonce_field( 'ejgf_judges', 'ejgf_judges_nonce' );
+
+	echo '<table class="widefat striped" style="max-width:780px;margin-top:12px;">';
+	echo '<thead><tr>';
+	echo '<td style="width:40px;"></td>';
+	echo '<th>' . esc_html__( 'User', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th>' . esc_html__( 'Email', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '<th>' . esc_html__( 'Role', 'entry-judging-for-gravity-forms' ) . '</th>';
+	echo '</tr></thead><tbody>';
+
+	foreach ( $candidates as $candidate ) {
+		$user     = new WP_User( $candidate->ID );
+		$is_judge = $user->has_cap( EJGF_JUDGE_CAP );
+		$roles    = ! empty( $candidate->roles ) ? implode( ', ', $candidate->roles ) : '&mdash;';
+		?>
+		<tr>
+			<td>
+				<input
+					type="checkbox"
+					id="ejgf_judge_<?php echo esc_attr( $candidate->ID ); ?>"
+					name="ejgf_judges[]"
+					value="<?php echo esc_attr( $candidate->ID ); ?>"
+					<?php checked( $is_judge ); ?>
+				/>
+			</td>
+			<td>
+				<label for="ejgf_judge_<?php echo esc_attr( $candidate->ID ); ?>">
+					<strong><?php echo esc_html( $candidate->display_name ); ?></strong><br />
+					<span style="color:#646970;"><?php echo esc_html( $candidate->user_login ); ?></span>
+				</label>
+			</td>
+			<td><?php echo esc_html( $candidate->user_email ); ?></td>
+			<td><?php echo esc_html( $roles ); ?></td>
+		</tr>
+		<?php
+	}
+
+	echo '</tbody></table>';
+	echo '<p style="margin-top:14px;"><button type="submit" name="ejgf_save_judges" value="1" class="button button-primary">' .
+		esc_html__( 'Save judges', 'entry-judging-for-gravity-forms' ) . '</button></p>';
+	echo '</form>';
+	echo '</div>';
+}
+
+/* -------------------------------------------------------------------------
+ * Score save handler (Post/Redirect/Get so a refresh won't resubmit)
+ * ---------------------------------------------------------------------- */
+add_action( 'admin_init', 'ejgf_maybe_save' );
+function ejgf_maybe_save() {
+	if ( ! isset( $_POST['ejgf_save'] ) ) {
+		return;
+	}
+	if ( ! ejgf_current_user_can_judge() ) {
+		return;
+	}
+	check_admin_referer( 'ejgf_score', 'ejgf_nonce' );
+
+	$form_id  = ejgf_get_form_id();
+	$entry_id = isset( $_POST['ejgf_entry_id'] ) ? absint( $_POST['ejgf_entry_id'] ) : 0;
+	$user_id  = get_current_user_id();
+	$meta_key = EJGF_META_PREFIX . $user_id;
+	$raw      = isset( $_POST['ejgf_score'] ) ? trim( (string) wp_unslash( $_POST['ejgf_score'] ) ) : '';
+
+	if ( $entry_id ) {
+		if ( '' === $raw ) {
+			gform_delete_meta( $entry_id, $meta_key ); // blank = unscored
+		} else {
+			$score = (int) $raw;
+			$score = max( ejgf_get_score_min(), min( ejgf_get_score_max(), $score ) );
+			gform_update_meta( $entry_id, $meta_key, $score, $form_id );
+		}
+	}
+
+	wp_safe_redirect(
+		add_query_arg(
+			array( 'page' => EJGF_MENU_SLUG, 'saved' => '1' ),
+			admin_url( 'admin.php' )
+		)
+	);
+	exit;
+}
+
+/* -------------------------------------------------------------------------
+ * Render a single entry: blind view + score input
+ * ---------------------------------------------------------------------- */
+function ejgf_render_entry( $form, $entry, $current_score ) {
+	$visible = array_map( 'strval', ejgf_visible_field_ids( $form ) );
+	$min     = ejgf_get_score_min();
+	$max     = ejgf_get_score_max();
+	?>
+	<div class="ejgf-card" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
+		<div style="color:#646970;font-size:12px;margin-bottom:10px;">
+			<?php echo esc_html( sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $entry['id'] ) ); ?>
+		</div>
+
+		<?php
+		foreach ( $form['fields'] as $field ) {
+			if ( ! empty( $field->displayOnly ) ) {
+				continue; // section breaks, HTML blocks, page breaks
+			}
+			if ( ! in_array( (string) $field->id, $visible, true ) ) {
+				continue; // not in the judge-visible whitelist
+			}
+
+			$value   = GFFormsModel::get_lead_field_value( $entry, $field );
+			$display = $field->get_value_entry_detail( $value, '', false, 'html' );
+
+			if ( '' === $display || null === $display ) {
+				$display = '<em style="color:#a7aaad;">' . esc_html__( '(blank)', 'entry-judging-for-gravity-forms' ) . '</em>';
+			}
+			?>
+			<div style="margin-bottom:12px;">
+				<div style="font-weight:600;margin-bottom:2px;"><?php echo esc_html( $field->label ); ?></div>
+				<div><?php echo wp_kses_post( $display ); ?></div>
+			</div>
+			<?php
+		}
+		?>
+
+		<form method="post" style="margin-top:14px;border-top:1px solid #f0f0f1;padding-top:14px;display:flex;align-items:center;gap:10px;">
+			<?php wp_nonce_field( 'ejgf_score', 'ejgf_nonce' ); ?>
+			<input type="hidden" name="ejgf_entry_id" value="<?php echo esc_attr( $entry['id'] ); ?>" />
+
+			<label for="ejgf_score_<?php echo esc_attr( $entry['id'] ); ?>" style="font-weight:600;">
+				<?php echo esc_html( sprintf( __( 'Score (%1$d&ndash;%2$d):', 'entry-judging-for-gravity-forms' ), $min, $max ) ); ?>
+			</label>
+
+			<input
+				type="number"
+				id="ejgf_score_<?php echo esc_attr( $entry['id'] ); ?>"
+				name="ejgf_score"
+				min="<?php echo esc_attr( $min ); ?>"
+				max="<?php echo esc_attr( $max ); ?>"
+				step="1"
+				value="<?php echo esc_attr( $current_score ); ?>"
+				style="width:80px;"
+			/>
+
+			<button type="submit" name="ejgf_save" value="1" class="button button-primary">
+				<?php esc_html_e( 'Save score', 'entry-judging-for-gravity-forms' ); ?>
+			</button>
+
+			<?php if ( '' !== $current_score ) : ?>
+				<span style="color:#00a32a;font-size:12px;">&#10003; <?php esc_html_e( 'scored', 'entry-judging-for-gravity-forms' ); ?></span>
+			<?php endif; ?>
+		</form>
+	</div>
+	<?php
+}
+
+/* -------------------------------------------------------------------------
+ * Render the Judging page
+ * ---------------------------------------------------------------------- */
+function ejgf_render_page() {
+	if ( ! ejgf_current_user_can_judge() ) {
+		return;
+	}
+
+	echo '<div class="wrap">';
+	echo '<h1>' . esc_html__( 'Judging', 'entry-judging-for-gravity-forms' ) . '</h1>';
+
+	$form_id       = ejgf_get_form_id();
+	$can_configure = current_user_can( 'manage_options' );
+
+	if ( ! $form_id ) {
+		echo '<div class="notice notice-warning"><p>';
+		if ( $can_configure ) {
+			$settings_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-settings' );
+			echo wp_kses_post(
+				sprintf(
+					/* translators: %s: settings page URL */
+					__( 'No form has been selected for judging yet. <a href="%s">Choose one in Settings</a>.', 'entry-judging-for-gravity-forms' ),
+					esc_url( $settings_url )
+				)
+			);
+		} else {
+			esc_html_e( 'Judging has not been set up yet. Please check back once an administrator selects a form.', 'entry-judging-for-gravity-forms' );
+		}
+		echo '</p></div></div>';
+		return;
+	}
+
+	$form = GFAPI::get_form( $form_id );
+	if ( empty( $form ) ) {
+		echo '<div class="notice notice-error"><p>' .
+			esc_html( sprintf( __( 'Form #%d not found.', 'entry-judging-for-gravity-forms' ), $form_id ) ) .
+			'</p></div></div>';
+		return;
+	}
+
+	if ( isset( $_GET['saved'] ) ) {
+		echo '<div class="notice notice-success is-dismissible"><p>' .
+			esc_html__( 'Score saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+	}
+
+	echo '<p style="color:#646970;">' .
+		esc_html( sprintf( __( 'Scoring: %s. Submitter and nominee identities are hidden.', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
+		'</p>';
+
+	$entries = GFAPI::get_entries(
+		$form_id,
+		array(),
+		null,
+		array( 'offset' => 0, 'page_size' => 100 )
+	);
+
+	if ( is_wp_error( $entries ) || empty( $entries ) ) {
+		echo '<p>' . esc_html__( 'No entries to score yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
+		return;
+	}
+
+	$user_id  = get_current_user_id();
+	$meta_key = EJGF_META_PREFIX . $user_id;
+
+	foreach ( $entries as $entry ) {
+		$stored        = gform_get_meta( $entry['id'], $meta_key );
+		$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
+		ejgf_render_entry( $form, $entry, $current_score );
+	}
+
+	echo '</div>';
+}
