@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 0.7.0
+Stable tag: 0.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -50,6 +50,11 @@ No. Each judge's score is stored independently and is not shown to other judges.
 Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
 
 == Changelog ==
+
+= 0.7.1 =
+* Hardening: consistent input unslashing/sanitizing and output escaping throughout.
+* Internationalization: load text domain on init, add Domain Path and a translation template (.pot).
+* Added "Requires at least" and "Requires PHP" headers.
 
 = 0.7.0 =
 * Results table now shows a lightweight average-score bar per entry (no external libraries).
