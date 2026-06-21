@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.7.2
+ * Version:     0.8.0
  * Author:      NoCo Web Dev
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -1112,6 +1112,19 @@ function ejgf_render_entry( $form, $entry, $current_score ) {
 				<span style="color:#00a32a;font-size:12px;">&#10003; <?php esc_html_e( 'scored', 'entry-judging-for-gravity-forms' ); ?></span>
 			<?php endif; ?>
 		</form>
+
+		<?php
+		/**
+		 * Fires inside an entry card, after the score form.
+		 *
+		 * Add-ons can render extra per-entry controls here (for example,
+		 * qualitative feedback). It runs for any user who can judge.
+		 *
+		 * @param array $form  Gravity Forms form object.
+		 * @param array $entry Gravity Forms entry.
+		 */
+		do_action( 'ejgf_entry_card_footer', $form, $entry );
+		?>
 	</div>
 	<?php
 }
