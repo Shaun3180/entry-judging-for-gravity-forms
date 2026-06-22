@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.14.0
+ * Version:     0.15.0
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
@@ -297,6 +297,18 @@ function ejgf_maybe_save_settings() {
 	exit;
 }
 
+/** Open a titled settings card (a white bordered panel). */
+function ejgf_settings_card_open( $title ) {
+	echo '<div style="background:#fff;border:1px solid #c3c4c7;border-radius:6px;padding:2px 20px 16px;margin:0 0 18px;max-width:840px;">';
+	if ( '' !== $title ) {
+		echo '<h2 style="font-size:14px;margin:14px 0 12px;padding-bottom:10px;border-bottom:1px solid #f0f0f1;">' . esc_html( $title ) . '</h2>';
+	}
+}
+
+function ejgf_settings_card_close() {
+	echo '</div>';
+}
+
 function ejgf_render_settings_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
@@ -328,6 +340,7 @@ function ejgf_render_settings_page() {
 
 	echo '<form method="post">';
 	wp_nonce_field( 'ejgf_settings', 'ejgf_settings_nonce' );
+	ejgf_settings_card_open( __( 'Form & scoring', 'entry-judging-for-gravity-forms' ) );
 	echo '<table class="form-table" role="presentation"><tbody>';
 
 	// Form picker.
@@ -376,6 +389,7 @@ function ejgf_render_settings_page() {
 	echo '</td></tr>';
 
 	echo '</tbody></table>';
+	ejgf_settings_card_close();
 
 	/**
 	 * Fires inside the settings form, before the save button. Add-ons can render
