@@ -2,8 +2,9 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.13.0
- * Author:      NoCo Web Dev
+ * Version:     0.14.0
+ * Author:      Add-A-Site Apps
+ * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: entry-judging-for-gravity-forms
@@ -279,6 +280,14 @@ function ejgf_maybe_save_settings() {
 		)
 	);
 
+	/**
+	 * Fires after the judging settings are saved. Add-ons can persist their own
+	 * per-form settings here (the nonce has already been verified).
+	 *
+	 * @param int $form_id The saved form ID.
+	 */
+	do_action( 'ejgf_settings_saved', $form_id );
+
 	$args = array( 'page' => EJGF_MENU_SLUG . '-settings', 'settings_saved' => '1' );
 	// Only warn about a reset when a no-JS form switch left nothing valid.
 	if ( $form_id !== (int) $prev['form_id'] && empty( $visible ) ) {
@@ -367,6 +376,15 @@ function ejgf_render_settings_page() {
 	echo '</td></tr>';
 
 	echo '</tbody></table>';
+
+	/**
+	 * Fires inside the settings form, before the save button. Add-ons can render
+	 * extra per-form sections here for the selected form.
+	 *
+	 * @param int $current_id The selected form ID.
+	 */
+	do_action( 'ejgf_settings_form', $current_id );
+
 	echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 		esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 	echo '</form>';
