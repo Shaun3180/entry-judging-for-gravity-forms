@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.0
-Stable tag: 0.15.0
+Stable tag: 0.16.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,28 +12,41 @@ Blind, anonymous judging of Gravity Forms entries — judges score submissions w
 
 == Description ==
 
-Entry Judging for Gravity Forms turns any Gravity Forms form into a fair, anonymous scoring panel — built for photo contests, scholarships, awards, and committee reviews.
+Entry Judging for Gravity Forms turns any Gravity Forms form into a fair, anonymous scoring panel — built for photo contests, scholarships, awards, grant reviews, and committee voting.
 
-Judges see entries with the submitter's identity hidden and assign a numeric score. Each judge's score is recorded separately, so no judge can see or overwrite another's.
+Judges see each entry with the submitter's identity hidden and assign a numeric score. Every judge's score is stored separately, so no one can see or overwrite another judge's scores. Results stay hidden until the whole panel has finished, then entries are ranked by their average — keeping the process transparent and fair.
+
+**How it works**
+
+1. An administrator picks the form to judge, sets the score scale, and chooses which fields judges see (Settings).
+2. The administrator designates judges — any WordPress user can be a judge, with no administrator access required (Judges).
+3. Judges open the Judging screen and score each entry. Scores save automatically.
+4. Once every assigned judge has scored every entry, results unlock and entries are ranked on the Results screen.
 
 **Features**
 
-* Blind review — Name and Email fields are hidden from judges by default.
-* Per-judge scoring — every judge saves their own score per entry.
-* Judge roles — designate any WordPress user as a judge without granting admin access.
-* Form picker — choose which form is being judged (one at a time).
-* Configurable score scale — set the min and max of the numeric scale (e.g. 1 to 10).
-* Field selection — show judges only the fields that actually need evaluation.
+* Blind review — Name and Email fields are hidden from judges by default, and you control exactly which fields are shown.
+* Per-judge scoring on a configurable numeric scale (e.g. 1–10), saved automatically as judges work.
+* Judge roles — designate judges by capability; they never need administrator access.
+* Locked results — rankings stay hidden until all judges finish, with an admin override to reveal early and re-lock.
+* Ranked results table with average scores, each judge's score, and a visual bar.
+* One form at a time (judge multiple forms with the Pro add-on).
 
 This plugin requires Gravity Forms to be installed and active.
 
+**Pro add-on**
+
+A separate Pro add-on builds on the free plugin with qualitative feedback (per-entry comments), unlimited forms, a weighted rubric builder, automated judge reminder emails, and CSV/XLSX export.
+
 == Installation ==
 
-1. Upload the `entry-judging-for-gravity-forms` folder to `/wp-content/plugins/`.
+1. Upload the `entry-judging-for-gravity-forms` folder to `/wp-content/plugins/`, or install it from the Plugins screen.
 2. Activate the plugin through the **Plugins** screen in WordPress.
-3. Go to **Judging > Settings** to choose the form, score scale, and judge-visible fields.
-4. Go to **Judging > Judges** to assign which users can score.
-5. Judges score entries under the **Judging** menu.
+3. Go to **Judging → Settings** and choose the form to judge, the score scale, and which fields judges can see.
+4. Go to **Judging → Judges** and assign which WordPress users may score.
+5. Judges score entries under the **Judging** menu. When everyone finishes, view rankings under **Judging → Results**.
+
+Each admin screen also has a **Help** tab (top-right) with tips for that screen.
 
 == Frequently Asked Questions ==
 
@@ -41,15 +54,31 @@ This plugin requires Gravity Forms to be installed and active.
 
 Yes. Gravity Forms must be installed and active.
 
+= How do judges get access? =
+
+On the Judges screen, check any WordPress user to make them a judge. They get access to the Judging screen only — no administrator access is needed. Administrators always have access. Create a WordPress user account for each judge first if they do not already have one.
+
 = Can judges see each other's scores? =
 
-No. Each judge's score is stored independently and is not shown to other judges.
+No. Each judge's score is stored independently and is never shown to other judges.
 
 = Can a judge see who submitted an entry? =
 
-Not by default. Name and Email fields are hidden, and you can further restrict which fields judges see in Settings.
+Not by default. Name and Email fields are hidden, and you choose exactly which fields judges see in Settings.
+
+= When do results appear? =
+
+Results stay locked until every assigned judge has scored every entry, which keeps judging fair. If a judge cannot finish, an administrator can reveal results early from the Results screen (and re-lock at any time).
+
+= Can I use a scoring rubric or judge more than one form? =
+
+The free plugin scores a single form with one numeric score per entry. The Pro add-on adds a weighted rubric builder, unlimited forms, per-entry comments, reminder emails, and CSV/XLSX export.
 
 == Changelog ==
+
+= 0.16.0 =
+* Added contextual Help tabs to the Judging, Judges, Results, and Settings screens.
+* Added a "Getting started" panel on the Judging screen (shown until a form is selected) and a hint when no judges are assigned yet.
 
 = 0.15.0 =
 * Settings page sections are now organized into cards for a cleaner layout.

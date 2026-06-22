@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.15.0
+ * Version:     0.16.0
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
@@ -182,7 +182,7 @@ function ejgf_check_dependency() {
  * ---------------------------------------------------------------------- */
 add_action( 'admin_menu', 'ejgf_admin_menu' );
 function ejgf_admin_menu() {
-	add_menu_page(
+	$hook_judging = add_menu_page(
 		__( 'Judging', 'entry-judging-for-gravity-forms' ),
 		__( 'Judging', 'entry-judging-for-gravity-forms' ),
 		EJGF_JUDGE_CAP,              // judges + admins (admins hold this cap via their role)
@@ -192,7 +192,7 @@ function ejgf_admin_menu() {
 		30
 	);
 
-	add_submenu_page(
+	$hook_judges = add_submenu_page(
 		EJGF_MENU_SLUG,
 		__( 'Judges', 'entry-judging-for-gravity-forms' ),
 		__( 'Judges', 'entry-judging-for-gravity-forms' ),
@@ -201,7 +201,7 @@ function ejgf_admin_menu() {
 		'ejgf_render_judges_page'
 	);
 
-	add_submenu_page(
+	$hook_results = add_submenu_page(
 		EJGF_MENU_SLUG,
 		__( 'Results', 'entry-judging-for-gravity-forms' ),
 		__( 'Results', 'entry-judging-for-gravity-forms' ),
@@ -210,7 +210,7 @@ function ejgf_admin_menu() {
 		'ejgf_render_results_page'
 	);
 
-	add_submenu_page(
+	$hook_settings = add_submenu_page(
 		EJGF_MENU_SLUG,
 		__( 'Settings', 'entry-judging-for-gravity-forms' ),
 		__( 'Settings', 'entry-judging-for-gravity-forms' ),
@@ -218,6 +218,102 @@ function ejgf_admin_menu() {
 		EJGF_MENU_SLUG . '-settings',
 		'ejgf_render_settings_page'
 	);
+
+	add_action( 'load-' . $hook_judging, 'ejgf_help_judging' );
+	add_action( 'load-' . $hook_judges, 'ejgf_help_judges' );
+	add_action( 'load-' . $hook_results, 'ejgf_help_results' );
+	add_action( 'load-' . $hook_settings, 'ejgf_help_settings' );
+}
+
+/* -------------------------------------------------------------------------
+ * Contextual Help tabs
+ * ---------------------------------------------------------------------- */
+function ejgf_help_add( $tab ) {
+	$screen = get_current_screen();
+	if ( ! $screen ) {
+		return;
+	}
+	$screen->add_help_tab( $tab );
+	$screen->set_help_sidebar(
+		'<p><strong>' . esc_html__( 'Entry Judging for Gravity Forms', 'entry-judging-for-gravity-forms' ) . '</strong></p>'
+		. '<p>' . esc_html__( 'Blind, fair judging of Gravity Forms entries.', 'entry-judging-for-gravity-forms' ) . '</p>'
+	);
+}
+
+function ejgf_help_judging() {
+	ejgf_help_add(
+		array(
+			'id'      => 'ejgf_help_judging',
+			'title'   => __( 'How judging works', 'entry-judging-for-gravity-forms' ),
+			'content' =>
+				'<p>' . esc_html__( 'This screen lists the entries for the selected form with identifying fields hidden. Each judge enters a score per entry, and scores save automatically.', 'entry-judging-for-gravity-forms' ) . '</p>'
+				. '<ol>'
+				. '<li>' . esc_html__( 'An administrator chooses the form, score scale, and judge-visible fields in Settings.', 'entry-judging-for-gravity-forms' ) . '</li>'
+				. '<li>' . esc_html__( 'Administrators designate judges on the Judges screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
+				. '<li>' . esc_html__( 'Judges score every entry on this screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
+				. '<li>' . esc_html__( 'Results stay hidden until all judges finish, then rankings appear on the Results screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
+				. '</ol>',
+		)
+	);
+}
+
+function ejgf_help_judges() {
+	ejgf_help_add(
+		array(
+			'id'      => 'ejgf_help_judges',
+			'title'   => __( 'Assigning judges', 'entry-judging-for-gravity-forms' ),
+			'content' =>
+				'<p>' . esc_html__( 'Check any WordPress user to make them a judge. Judges get access to the Judging screen only — they do not need administrator access.', 'entry-judging-for-gravity-forms' ) . '</p>'
+				. '<p>' . esc_html__( 'Administrators always have access and are not listed here. Create a WordPress user account for each judge first if they do not already have one.', 'entry-judging-for-gravity-forms' ) . '</p>',
+		)
+	);
+}
+
+function ejgf_help_results() {
+	ejgf_help_add(
+		array(
+			'id'      => 'ejgf_help_results',
+			'title'   => __( 'Results & the reveal lock', 'entry-judging-for-gravity-forms' ),
+			'content' =>
+				'<p>' . esc_html__( 'Entries are ranked by their average score. Results stay hidden until every assigned judge has scored every entry, which keeps judging fair.', 'entry-judging-for-gravity-forms' ) . '</p>'
+				. '<p>' . esc_html__( 'If a judge cannot finish, use "Reveal results now" to override the lock. You can re-lock at any time.', 'entry-judging-for-gravity-forms' ) . '</p>',
+		)
+	);
+}
+
+function ejgf_help_settings() {
+	ejgf_help_add(
+		array(
+			'id'      => 'ejgf_help_settings',
+			'title'   => __( 'Settings', 'entry-judging-for-gravity-forms' ),
+			'content' =>
+				'<p>' . esc_html__( 'Choose the form to judge, set the score scale, and pick which fields judges can see. Name and Email fields are hidden by default to keep judging blind.', 'entry-judging-for-gravity-forms' ) . '</p>'
+				. '<p>' . esc_html__( 'After changing the form, review the field selection below it and save.', 'entry-judging-for-gravity-forms' ) . '</p>',
+		)
+	);
+}
+
+/** Getting-started panel shown on the Judging screen before a form is chosen. */
+function ejgf_render_getting_started() {
+	$settings_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-settings' );
+	$judges_url   = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-judges' );
+	$results_url  = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-results' );
+
+	echo '<div style="background:#fff;border:1px solid #c3c4c7;border-radius:6px;padding:4px 24px 20px;margin:14px 0;max-width:720px;">';
+	echo '<h2>' . esc_html__( 'Getting started', 'entry-judging-for-gravity-forms' ) . '</h2>';
+	echo '<p>' . esc_html__( 'Set up blind, fair judging in four steps:', 'entry-judging-for-gravity-forms' ) . '</p>';
+	echo '<ol style="line-height:1.9;max-width:620px;">';
+	/* translators: %s: Settings page URL */
+	echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Choose the form to judge</a> and set the score scale.', 'entry-judging-for-gravity-forms' ), esc_url( $settings_url ) ) ) . '</li>';
+	/* translators: %s: Settings page URL */
+	echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Pick which fields judges can see</a> — Name and Email are hidden by default.', 'entry-judging-for-gravity-forms' ), esc_url( $settings_url ) ) ) . '</li>';
+	/* translators: %s: Judges page URL */
+	echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Assign your judges</a>.', 'entry-judging-for-gravity-forms' ), esc_url( $judges_url ) ) ) . '</li>';
+	/* translators: %s: Results page URL */
+	echo '<li>' . wp_kses_post( sprintf( __( 'Judges score entries on this screen; <a href="%s">results</a> unlock once everyone finishes.', 'entry-judging-for-gravity-forms' ), esc_url( $results_url ) ) ) . '</li>';
+	echo '</ol>';
+	echo '<p><a href="' . esc_url( $settings_url ) . '" class="button button-primary">' . esc_html__( 'Start in Settings', 'entry-judging-for-gravity-forms' ) . '</a></p>';
+	echo '</div>';
 }
 
 /* -------------------------------------------------------------------------
@@ -1319,20 +1415,14 @@ function ejgf_render_page() {
 	$can_configure = current_user_can( 'manage_options' );
 
 	if ( ! $form_id ) {
-		echo '<div class="notice notice-warning"><p>';
 		if ( $can_configure ) {
-			$settings_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-settings' );
-			echo wp_kses_post(
-				sprintf(
-					/* translators: %s: settings page URL */
-					__( 'No form has been selected for judging yet. <a href="%s">Choose one in Settings</a>.', 'entry-judging-for-gravity-forms' ),
-					esc_url( $settings_url )
-				)
-			);
+			ejgf_render_getting_started();
 		} else {
+			echo '<div class="notice notice-warning"><p>';
 			esc_html_e( 'Judging has not been set up yet. Please check back once an administrator selects a form.', 'entry-judging-for-gravity-forms' );
+			echo '</p></div>';
 		}
-		echo '</p></div></div>';
+		echo '</div>';
 		return;
 	}
 
@@ -1354,6 +1444,18 @@ function ejgf_render_page() {
 		/* translators: %s: form title. */
 		esc_html( sprintf( __( 'Scoring: %s. Submitter and nominee identities are hidden.', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 		'</p>';
+
+	if ( $can_configure && empty( ejgf_get_assigned_judges() ) ) {
+		$judges_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-judges' );
+		echo '<div class="notice notice-warning inline" style="margin:0 0 14px;max-width:780px;"><p>' .
+			wp_kses_post(
+				sprintf(
+					/* translators: %s: Judges page URL */
+					__( 'No judges are assigned yet. <a href="%s">Assign judges</a> so results can unlock once they finish.', 'entry-judging-for-gravity-forms' ),
+					esc_url( $judges_url )
+				)
+			) . '</p></div>';
+	}
 
 	$entries = GFAPI::get_entries(
 		$form_id,
