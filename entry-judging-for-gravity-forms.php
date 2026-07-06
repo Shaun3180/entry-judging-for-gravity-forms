@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.16.1
+ * Version:     0.16.2
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
@@ -46,6 +46,10 @@ function ejgf_default_settings() {
 		'score_max'      => 10,
 		'visible_fields' => array(),
 		'force_reveal'   => false,
+		// When false, only currently-assigned judges' scores count toward
+		// averages, results and export. When true, scores left by unassigned
+		// users or administrators are counted too.
+		'include_unassigned' => false,
 	);
 }
 
@@ -358,6 +362,8 @@ function ejgf_maybe_save_settings() {
 	}
 	$visible = array_values( array_intersect( $posted, $valid_ids ) );
 
+	$include_unassigned = ! empty( $_POST['ejgf_include_unassigned'] );
+
 	// Preserve the manual reveal override across normal saves, but re-lock when
 	// the form changes (a new contest starts locked).
 	$force_reveal = ! empty( $prev['force_reveal'] );
@@ -368,11 +374,12 @@ function ejgf_maybe_save_settings() {
 	update_option(
 		EJGF_OPTION,
 		array(
-			'form_id'        => $form_id,
-			'score_min'      => $min,
-			'score_max'      => $max,
-			'visible_fields' => $visible,
-			'force_reveal'   => $force_reveal,
+			'form_id'            => $form_id,
+			'score_min'          => $min,
+			'score_max'          => $max,
+			'visible_fields'     => $visible,
+			'force_reveal'       => $force_reveal,
+			'include_unassigned' => $include_unassigned,
 		)
 	);
 
@@ -464,6 +471,13 @@ function ejgf_render_settings_page() {
 	echo '<label>' . esc_html__( 'Min', 'entry-judging-for-gravity-forms' ) . ' <input type="number" name="ejgf_score_min" value="' . esc_attr( $settings['score_min'] ) . '" style="width:80px;" /></label> ';
 	echo '&nbsp;<label>' . esc_html__( 'Max', 'entry-judging-for-gravity-forms' ) . ' <input type="number" name="ejgf_score_max" value="' . esc_attr( $settings['score_max'] ) . '" style="width:80px;" /></label>';
 	echo '<p class="description">' . esc_html__( 'The numeric range each judge can assign per entry (e.g. 1 to 10). Max must be greater than Min.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	echo '</td></tr>';
+
+	// Whose scores count toward results.
+	echo '<tr><th scope="row">' . esc_html__( 'Scores counted', 'entry-judging-for-gravity-forms' ) . '</th><td>';
+	echo '<label><input type="checkbox" name="ejgf_include_unassigned" value="1" ' . checked( ! empty( $settings['include_unassigned'] ), true, false ) . ' /> ' .
+		esc_html__( 'Also count scores from unassigned users and administrators', 'entry-judging-for-gravity-forms' ) . '</label>';
+	echo '<p class="description">' . esc_html__( 'By default only currently-assigned judges\' scores count toward averages, rankings and export. Enable this to also include scores left by people who are no longer assigned or by admins trying out the judging screen.', 'entry-judging-for-gravity-forms' ) . '</p>';
 	echo '</td></tr>';
 
 	// Field selection. The list loads live (via AJAX) when the form changes;
@@ -657,15 +671,24 @@ function ejgf_get_entry_scores( $form_id ) {
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- aggregating scores across all judges; table name comes from the GF API.
 	$rows = $wpdb->get_results(
 		$wpdb->prepare(
-			"SELECT entry_id, meta_value FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			"SELECT entry_id, meta_key, meta_value FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
 			$form_id,
 			$like
 		)
 	);
 
+	// Only scores from counted scorers (assigned judges, unless the admin has
+	// opted to include everyone) contribute to averages and rankings.
+	$counted    = ejgf_counted_scorer_map();
+	$prefix_len = strlen( EJGF_META_PREFIX );
+
 	if ( $rows ) {
 		foreach ( $rows as $row ) {
 			if ( null === $row->meta_value || '' === $row->meta_value ) {
+				continue;
+			}
+			$uid = (int) substr( $row->meta_key, $prefix_len );
+			if ( null !== $counted && ! isset( $counted[ $uid ] ) ) {
 				continue;
 			}
 			$scores[ (int) $row->entry_id ][] = (int) $row->meta_value;
@@ -1027,6 +1050,54 @@ function ejgf_get_assigned_judges() {
 		}
 	}
 	return $judges;
+}
+
+/**
+ * User IDs whose scores are counted toward averages, results and export.
+ *
+ * The rule: only currently-assigned judges count. Admins can opt in to also
+ * counting scores from unassigned users and administrators via the
+ * 'include_unassigned' setting. This is the single source of truth used by
+ * aggregation (ejgf_get_entry_scores) and export (ejgfpro_user_scores) so a
+ * removed judge's or an admin's scores can never silently pollute results.
+ *
+ * @return int[]|null Map-friendly list of user IDs to count, or null to count
+ *                    everyone (no filtering).
+ */
+function ejgf_counted_scorer_ids() {
+	$settings = ejgf_get_settings();
+
+	if ( ! empty( $settings['include_unassigned'] ) ) {
+		$ids = null; // Count everyone.
+	} else {
+		$ids = array();
+		foreach ( ejgf_get_assigned_judges() as $judge ) {
+			$ids[] = (int) $judge->ID;
+		}
+	}
+
+	/**
+	 * Filter which user IDs' scores are counted toward results.
+	 *
+	 * Return an array of user IDs to restrict counting to that set, or null to
+	 * count every stored score regardless of who left it.
+	 *
+	 * @param int[]|null $ids Counted user IDs, or null for "count everyone".
+	 */
+	return apply_filters( 'ejgf_counted_scorer_ids', $ids );
+}
+
+/**
+ * Lookup map (user_id => true) of counted scorers, or null to count everyone.
+ *
+ * @return array<int,bool>|null
+ */
+function ejgf_counted_scorer_map() {
+	$ids = ejgf_counted_scorer_ids();
+	if ( null === $ids ) {
+		return null;
+	}
+	return array_flip( array_map( 'intval', (array) $ids ) );
 }
 
 /**
