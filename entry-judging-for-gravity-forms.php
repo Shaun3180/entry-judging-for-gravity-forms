@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.16.0
+ * Version:     0.16.1
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
@@ -973,11 +973,18 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	 * pages through every entry so judging, results, reminders and export all see
 	 * the complete set. Uses a consistent page size everywhere.
 	 *
+	 * Entries are restricted to active status (trashed and spam entries are
+	 * excluded) unless the caller explicitly overrides 'status' in $search.
+	 *
 	 * @param int   $form_id Form ID.
 	 * @param array $search  Optional GFAPI search criteria.
 	 * @return array Entries (empty array on error or none found).
 	 */
 	function ejgf_get_all_entries( $form_id, $search = array() ) {
+		if ( ! isset( $search['status'] ) ) {
+			$search['status'] = 'active';
+		}
+
 		$all       = array();
 		$page_size = 200;
 		$offset    = 0;
