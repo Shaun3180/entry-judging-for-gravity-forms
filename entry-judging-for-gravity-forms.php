@@ -744,15 +744,7 @@ function ejgf_render_results_page() {
 		echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $msg ) . '</p></div>';
 	}
 
-	$entries = GFAPI::get_entries(
-		$form_id,
-		array(),
-		null,
-		array( 'offset' => 0, 'page_size' => 500 )
-	);
-	if ( is_wp_error( $entries ) ) {
-		$entries = array();
-	}
+	$entries = ejgf_get_all_entries( $form_id );
 
 	$entry_ids = array();
 	foreach ( $entries as $entry ) {
@@ -970,6 +962,48 @@ function ejgf_render_results_page() {
 
 	echo '</tbody></table>';
 	echo '</div>';
+}
+
+if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
+	/**
+	 * Fetch ALL entries for a form by looping through pages.
+	 *
+	 * GFAPI::get_entries() caps a single call at its page_size, so a fixed
+	 * page_size silently drops entries once a contest grows past it. This helper
+	 * pages through every entry so judging, results, reminders and export all see
+	 * the complete set. Uses a consistent page size everywhere.
+	 *
+	 * @param int   $form_id Form ID.
+	 * @param array $search  Optional GFAPI search criteria.
+	 * @return array Entries (empty array on error or none found).
+	 */
+	function ejgf_get_all_entries( $form_id, $search = array() ) {
+		$all       = array();
+		$page_size = 200;
+		$offset    = 0;
+
+		do {
+			$batch = GFAPI::get_entries(
+				$form_id,
+				$search,
+				null,
+				array(
+					'offset'    => $offset,
+					'page_size' => $page_size,
+				)
+			);
+
+			if ( is_wp_error( $batch ) || empty( $batch ) ) {
+				break;
+			}
+
+			$all     = array_merge( $all, $batch );
+			$fetched = count( $batch );
+			$offset += $fetched;
+		} while ( $fetched === $page_size );
+
+		return $all;
+	}
 }
 
 /**
@@ -1457,14 +1491,9 @@ function ejgf_render_page() {
 			) . '</p></div>';
 	}
 
-	$entries = GFAPI::get_entries(
-		$form_id,
-		array(),
-		null,
-		array( 'offset' => 0, 'page_size' => 100 )
-	);
+	$entries = ejgf_get_all_entries( $form_id );
 
-	if ( is_wp_error( $entries ) || empty( $entries ) ) {
+	if ( empty( $entries ) ) {
 		echo '<p>' . esc_html__( 'No entries to score yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 		return;
 	}
