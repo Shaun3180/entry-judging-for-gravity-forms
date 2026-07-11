@@ -1,0 +1,481 @@
+<?php
+/**
+ * Public helper functions and extension-point API.
+ *
+ * These global functions are the plugin's documented, stable surface: the Pro
+ * add-on and third-party integrations call them by name, and several apply
+ * filters that add-ons hook. The class-based internals below delegate to these
+ * (or vice versa) so the public API never changes shape.
+ *
+ * @package Entry_Judging_For_Gravity_Forms
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/* -------------------------------------------------------------------------
+ * Settings
+ *
+ * Stored as a single option array so we add fields later without new options.
+ *   form_id        int      selected Gravity Forms form (0 = none chosen yet)
+ *   score_min      int      bottom of the score scale
+ *   score_max      int      top of the score scale
+ *   visible_fields string[] field IDs judges may see (empty = auto default:
+ *                           every input field except Name/Email types)
+ * ---------------------------------------------------------------------- */
+function ejgf_default_settings() {
+	return array(
+		'form_id'        => 0,
+		'score_min'      => 1,
+		'score_max'      => 10,
+		'visible_fields' => array(),
+		'force_reveal'   => false,
+		// When false, only currently-assigned judges' scores count toward
+		// averages, results and export. When true, scores left by unassigned
+		// users or administrators are counted too.
+		'include_unassigned' => false,
+	);
+}
+
+function ejgf_get_settings() {
+	$saved = get_option( EJGF_OPTION, array() );
+	if ( ! is_array( $saved ) ) {
+		$saved = array();
+	}
+	return wp_parse_args( $saved, ejgf_default_settings() );
+}
+
+function ejgf_get_form_id() {
+	/**
+	 * Filter the active form being judged.
+	 *
+	 * Add-ons (e.g. multi-form support) can override the single configured form
+	 * at runtime — for example, based on a per-user "active form" selection.
+	 *
+	 * @param int $form_id The configured form ID.
+	 */
+	return (int) apply_filters( 'ejgf_active_form_id', (int) ejgf_get_settings()['form_id'] );
+}
+
+function ejgf_get_score_min() {
+	/**
+	 * Filter the minimum score for the active form.
+	 *
+	 * @param int $min     Configured minimum.
+	 * @param int $form_id Active form ID.
+	 */
+	return (int) apply_filters( 'ejgf_score_min', (int) ejgf_get_settings()['score_min'], ejgf_get_form_id() );
+}
+
+function ejgf_get_score_max() {
+	/**
+	 * Filter the maximum score for the active form.
+	 *
+	 * @param int $max     Configured maximum.
+	 * @param int $form_id Active form ID.
+	 */
+	return (int) apply_filters( 'ejgf_score_max', (int) ejgf_get_settings()['score_max'], ejgf_get_form_id() );
+}
+
+/**
+ * Effective list of field IDs (as strings) shown to judges for a given form.
+ *
+ * When the admin has saved an explicit whitelist we use it; otherwise we fall
+ * back to a sensible default: every input field except Name and Email types,
+ * which keeps blind review working out of the box.
+ */
+function ejgf_visible_field_ids( $form ) {
+	$settings   = ejgf_get_settings();
+	$configured = array_filter( array_map( 'strval', (array) $settings['visible_fields'] ), 'strlen' );
+
+	if ( ! empty( $configured ) ) {
+		$visible = array_values( $configured );
+	} else {
+		$blind_types = array( 'name', 'email' );
+		$visible     = array();
+		foreach ( $form['fields'] as $field ) {
+			if ( ! empty( $field->displayOnly ) ) {
+				continue;
+			}
+			if ( in_array( $field->type, $blind_types, true ) ) {
+				continue;
+			}
+			$visible[] = (string) $field->id;
+		}
+	}
+
+	/**
+	 * Filter the list of field IDs shown to judges.
+	 *
+	 * @param string[] $visible Field IDs as strings.
+	 * @param array    $form    Gravity Forms form object.
+	 */
+	return apply_filters( 'ejgf_visible_field_ids', $visible, $form );
+}
+
+/**
+ * Whether the current user may score entries.
+ */
+function ejgf_current_user_can_judge() {
+	return current_user_can( EJGF_JUDGE_CAP ) || current_user_can( 'manage_options' );
+}
+
+/**
+ * Field IDs (strings) that are checked by default for a form: every input field
+ * except Name and Email types.
+ */
+function ejgf_default_visible_for_form( $form ) {
+	$out = array();
+	if ( empty( $form['fields'] ) ) {
+		return $out;
+	}
+	foreach ( $form['fields'] as $field ) {
+		if ( ! empty( $field->displayOnly ) ) {
+			continue;
+		}
+		if ( in_array( $field->type, array( 'name', 'email' ), true ) ) {
+			continue;
+		}
+		$out[] = (string) $field->id;
+	}
+	return $out;
+}
+
+/**
+ * Build the field-checkbox markup for a form. Shared by the settings page and
+ * the AJAX endpoint so server-rendered and live-loaded markup stay identical.
+ *
+ * @param array    $form        Gravity Forms form object.
+ * @param string[] $checked_ids Field IDs that should be checked.
+ * @return string HTML.
+ */
+function ejgf_field_checkboxes_html( $form, $checked_ids ) {
+	$checked_ids = array_map( 'strval', (array) $checked_ids );
+	$shown       = false;
+	ob_start();
+	echo '<fieldset>';
+	foreach ( $form['fields'] as $field ) {
+		if ( ! empty( $field->displayOnly ) ) {
+			continue; // skip section breaks, HTML blocks, page breaks
+		}
+		$shown      = true;
+		$is_checked = in_array( (string) $field->id, $checked_ids, true );
+		$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
+		/* translators: %d: Gravity Forms field ID. */
+		$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
+		?>
+		<label style="display:block;margin-bottom:6px;">
+			<input type="checkbox" name="ejgf_visible_fields[]" value="<?php echo esc_attr( $field->id ); ?>" <?php checked( $is_checked ); ?> />
+			<?php echo esc_html( $label ); ?>
+			<span style="color:#646970;">(<?php echo esc_html( $field->type ); ?>)</span>
+			<?php if ( $is_id ) : ?>
+				<span style="color:#b32d2e;font-size:12px;">&mdash; <?php esc_html_e( 'identifying field; leave unchecked to keep judging blind', 'entry-judging-for-gravity-forms' ); ?></span>
+			<?php endif; ?>
+		</label>
+		<?php
+	}
+	echo '</fieldset>';
+	if ( ! $shown ) {
+		echo '<p>' . esc_html__( 'This form has no scorable fields.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	} else {
+		echo '<p class="description">' . esc_html__( 'Check only the fields judges need to evaluate. Everything else stays hidden.', 'entry-judging-for-gravity-forms' ) . '</p>';
+	}
+	return ob_get_clean();
+}
+
+/**
+ * Collect every stored score for a form, keyed by entry ID.
+ *
+ * One query against the Gravity Forms entry-meta table picks up all judges'
+ * scores regardless of who they are.
+ *
+ * @param int $form_id Form ID.
+ * @return array<int,int[]> entry_id => list of integer scores.
+ */
+function ejgf_get_entry_scores( $form_id ) {
+	global $wpdb;
+	$scores = array();
+	if ( ! $form_id ) {
+		return $scores;
+	}
+
+	$table = method_exists( 'GFFormsModel', 'get_entry_meta_table_name' )
+		? GFFormsModel::get_entry_meta_table_name()
+		: $wpdb->prefix . 'gf_entry_meta';
+
+	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- aggregating scores across all judges; table name comes from the GF API.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT entry_id, meta_key, meta_value FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			$form_id,
+			$like
+		)
+	);
+
+	// Only scores from counted scorers (assigned judges, unless the admin has
+	// opted to include everyone) contribute to averages and rankings.
+	$counted    = ejgf_counted_scorer_map();
+	$prefix_len = strlen( EJGF_META_PREFIX );
+
+	if ( $rows ) {
+		foreach ( $rows as $row ) {
+			if ( null === $row->meta_value || '' === $row->meta_value ) {
+				continue;
+			}
+			$uid = (int) substr( $row->meta_key, $prefix_len );
+			if ( null !== $counted && ! isset( $counted[ $uid ] ) ) {
+				continue;
+			}
+			$scores[ (int) $row->entry_id ][] = (int) $row->meta_value;
+		}
+	}
+
+	return $scores;
+}
+
+/**
+ * Dependency-free horizontal bar showing an average within the score scale.
+ *
+ * @param float $avg Average score.
+ * @param int   $min Scale minimum.
+ * @param int   $max Scale maximum.
+ * @return string HTML.
+ */
+function ejgf_score_bar_html( $avg, $min, $max ) {
+	$range = $max - $min;
+	$frac  = ( $range > 0 ) ? ( $avg - $min ) / $range : 0;
+	$frac  = max( 0, min( 1, $frac ) );
+	$pct   = (int) round( $frac * 100 );
+
+	$out  = '<div style="background:#f0f0f1;border-radius:3px;height:8px;width:100%;max-width:150px;overflow:hidden;margin-top:4px;">';
+	$out .= '<div style="background:#2271b1;height:8px;width:' . $pct . '%;"></div>';
+	$out .= '</div>';
+	return $out;
+}
+
+if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
+	/**
+	 * Fetch ALL entries for a form by looping through pages.
+	 *
+	 * GFAPI::get_entries() caps a single call at its page_size, so a fixed
+	 * page_size silently drops entries once a contest grows past it. This helper
+	 * pages through every entry so judging, results, reminders and export all see
+	 * the complete set. Uses a consistent page size everywhere.
+	 *
+	 * Entries are restricted to active status (trashed and spam entries are
+	 * excluded) unless the caller explicitly overrides 'status' in $search.
+	 *
+	 * @param int   $form_id Form ID.
+	 * @param array $search  Optional GFAPI search criteria.
+	 * @return array Entries (empty array on error or none found).
+	 */
+	function ejgf_get_all_entries( $form_id, $search = array() ) {
+		if ( ! isset( $search['status'] ) ) {
+			$search['status'] = 'active';
+		}
+
+		$all       = array();
+		$page_size = 200;
+		$offset    = 0;
+
+		do {
+			$batch = GFAPI::get_entries(
+				$form_id,
+				$search,
+				null,
+				array(
+					'offset'    => $offset,
+					'page_size' => $page_size,
+				)
+			);
+
+			if ( is_wp_error( $batch ) || empty( $batch ) ) {
+				break;
+			}
+
+			$all     = array_merge( $all, $batch );
+			$fetched = count( $batch );
+			$offset += $fetched;
+		} while ( $fetched === $page_size );
+
+		return $all;
+	}
+}
+
+/**
+ * Assigned judges = non-administrator users who hold the judge capability.
+ *
+ * @return WP_User[]
+ */
+function ejgf_get_assigned_judges() {
+	$judges = array();
+	foreach ( ejgf_candidate_users() as $candidate ) {
+		$user = new WP_User( $candidate->ID );
+		if ( $user->has_cap( EJGF_JUDGE_CAP ) ) {
+			$judges[] = $candidate;
+		}
+	}
+	return $judges;
+}
+
+/**
+ * Non-administrator users who are eligible to be judges.
+ *
+ * @return WP_User[]
+ */
+function ejgf_candidate_users() {
+	return get_users(
+		array(
+			'orderby'      => 'display_name',
+			'order'        => 'ASC',
+			'role__not_in' => array( 'administrator' ),
+		)
+	);
+}
+
+/**
+ * User IDs whose scores are counted toward averages, results and export.
+ *
+ * The rule: only currently-assigned judges count. Admins can opt in to also
+ * counting scores from unassigned users and administrators via the
+ * 'include_unassigned' setting. This is the single source of truth used by
+ * aggregation (ejgf_get_entry_scores) and export (ejgfpro_user_scores) so a
+ * removed judge's or an admin's scores can never silently pollute results.
+ *
+ * @return int[]|null Map-friendly list of user IDs to count, or null to count
+ *                    everyone (no filtering).
+ */
+function ejgf_counted_scorer_ids() {
+	$settings = ejgf_get_settings();
+
+	if ( ! empty( $settings['include_unassigned'] ) ) {
+		$ids = null; // Count everyone.
+	} else {
+		$ids = array();
+		foreach ( ejgf_get_assigned_judges() as $judge ) {
+			$ids[] = (int) $judge->ID;
+		}
+	}
+
+	/**
+	 * Filter which user IDs' scores are counted toward results.
+	 *
+	 * Return an array of user IDs to restrict counting to that set, or null to
+	 * count every stored score regardless of who left it.
+	 *
+	 * @param int[]|null $ids Counted user IDs, or null for "count everyone".
+	 */
+	return apply_filters( 'ejgf_counted_scorer_ids', $ids );
+}
+
+/**
+ * Lookup map (user_id => true) of counted scorers, or null to count everyone.
+ *
+ * @return array<int,bool>|null
+ */
+function ejgf_counted_scorer_map() {
+	$ids = ejgf_counted_scorer_ids();
+	if ( null === $ids ) {
+		return null;
+	}
+	return array_flip( array_map( 'intval', (array) $ids ) );
+}
+
+/**
+ * How many of the given entries each user has scored.
+ *
+ * @param int   $form_id   Form ID.
+ * @param int[] $entry_ids Entry IDs that count toward completion.
+ * @return array<int,int> user_id => number of those entries scored.
+ */
+function ejgf_judge_scored_counts( $form_id, $entry_ids ) {
+	global $wpdb;
+	$counts = array();
+	if ( ! $form_id || empty( $entry_ids ) ) {
+		return $counts;
+	}
+
+	$table = method_exists( 'GFFormsModel', 'get_entry_meta_table_name' )
+		? GFFormsModel::get_entry_meta_table_name()
+		: $wpdb->prefix . 'gf_entry_meta';
+
+	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- per-judge completion counts; table name comes from the GF API.
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			"SELECT entry_id, meta_key FROM {$table} WHERE form_id = %d AND meta_key LIKE %s AND meta_value <> ''", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			$form_id,
+			$like
+		)
+	);
+
+	$valid = array_flip( array_map( 'intval', $entry_ids ) );
+	$seen  = array(); // user_id => array( entry_id => true )
+	if ( $rows ) {
+		$prefix_len = strlen( EJGF_META_PREFIX );
+		foreach ( $rows as $row ) {
+			$eid = (int) $row->entry_id;
+			if ( ! isset( $valid[ $eid ] ) ) {
+				continue;
+			}
+			$uid = (int) substr( $row->meta_key, $prefix_len );
+			if ( $uid > 0 ) {
+				$seen[ $uid ][ $eid ] = true;
+			}
+		}
+	}
+
+	foreach ( $seen as $uid => $set ) {
+		$counts[ $uid ] = count( $set );
+	}
+	return $counts;
+}
+
+/* -------------------------------------------------------------------------
+ * Activation / uninstall / dependency
+ *
+ * Kept as simple global callbacks: register_activation_hook() and
+ * register_uninstall_hook() are finicky with object methods, so the destructive
+ * paths stay functional and obvious.
+ * ---------------------------------------------------------------------- */
+
+function ejgf_activate() {
+	$role = get_role( 'administrator' );
+	if ( $role && ! $role->has_cap( EJGF_JUDGE_CAP ) ) {
+		$role->add_cap( EJGF_JUDGE_CAP );
+	}
+}
+
+function ejgf_uninstall() {
+	$role = get_role( 'administrator' );
+	if ( $role ) {
+		$role->remove_cap( EJGF_JUDGE_CAP );
+	}
+	$judges = get_users(
+		array(
+			'capability' => EJGF_JUDGE_CAP,
+			'fields'     => array( 'ID' ),
+		)
+	);
+	foreach ( $judges as $judge ) {
+		$user = new WP_User( $judge->ID );
+		$user->remove_cap( EJGF_JUDGE_CAP );
+	}
+
+	delete_option( EJGF_OPTION );
+}
+
+/**
+ * Bail gracefully if Gravity Forms isn't active.
+ */
+function ejgf_check_dependency() {
+	if ( ! class_exists( 'GFAPI' ) ) {
+		add_action( 'admin_notices', function () {
+			echo '<div class="notice notice-error"><p>';
+			echo esc_html__( 'Entry Judging for Gravity Forms requires Gravity Forms to be active.', 'entry-judging-for-gravity-forms' );
+			echo '</p></div>';
+		} );
+	}
+}
