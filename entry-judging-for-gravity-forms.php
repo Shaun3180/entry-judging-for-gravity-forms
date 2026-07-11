@@ -8,7 +8,6 @@
  * License:     GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: entry-judging-for-gravity-forms
- * Domain Path: /languages
  * Requires at least: 5.9
  * Requires PHP: 7.4
  */
@@ -426,11 +425,11 @@ function ejgf_render_settings_page() {
 		return;
 	}
 
-	if ( isset( $_GET['settings_saved'] ) ) {
+	if ( isset( $_GET['settings_saved'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 		echo '<div class="notice notice-success is-dismissible"><p>' .
 			esc_html__( 'Settings saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 	}
-	if ( isset( $_GET['form_changed'] ) ) {
+	if ( isset( $_GET['form_changed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 		echo '<div class="notice notice-warning is-dismissible"><p>' .
 			esc_html__( 'Form changed. Judge-visible fields were reset to the default (all fields except Name and Email). Review and save the selection below.', 'entry-judging-for-gravity-forms' ) .
 			'</p></div>';
@@ -1232,7 +1231,7 @@ function ejgf_render_judges_page() {
 	echo '<div class="wrap">';
 	echo '<h1>' . esc_html__( 'Judges', 'entry-judging-for-gravity-forms' ) . '</h1>';
 
-	if ( isset( $_GET['judges_saved'] ) ) {
+	if ( isset( $_GET['judges_saved'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 		echo '<div class="notice notice-success is-dismissible"><p>' .
 			esc_html__( 'Judges updated.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 	}
@@ -1549,7 +1548,7 @@ function ejgf_render_page() {
 		return;
 	}
 
-	if ( isset( $_GET['saved'] ) ) {
+	if ( isset( $_GET['saved'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 		echo '<div class="notice notice-success is-dismissible"><p>' .
 			esc_html__( 'Score saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 	}
