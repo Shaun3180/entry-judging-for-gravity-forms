@@ -2,7 +2,7 @@
 
 Blind, anonymous judging of [Gravity Forms](https://www.gravityforms.com/) entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently — built for photo contests, scholarships, awards, and any panel review that needs to stay fair.
 
-> **Status:** early development (v0.3.0). The free feature set is being built toward a WordPress.org release.
+> **Status:** v1.0.0, preparing for WordPress.org submission.
 
 ## Features
 
@@ -27,9 +27,11 @@ Blind, anonymous judging of [Gravity Forms](https://www.gravityforms.com/) entri
 4. Go to **Judging → Judges** to designate which users can score.
 5. Judges score entries under the **Judging** menu.
 
-## Roadmap
+## Results
 
-Planned for the free version: results locked until all judges finish, simple average aggregation with a ranked results table, and an admin override to force-reveal results.
+- **Reveal lock** — results stay hidden until every assigned judge has scored every entry.
+- **Ranked results** — entries ranked by average score, with a per-judge score breakdown.
+- **Admin override** — force-reveal (and re-lock) results before all judges finish.
 
 ## License
 

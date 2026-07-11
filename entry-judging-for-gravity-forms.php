@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     0.16.2
+ * Version:     1.0.0
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later
@@ -10,8 +10,7 @@
  * Text Domain: entry-judging-for-gravity-forms
  * Domain Path: /languages
  * Requires at least: 5.9
- * Requires PHP: 7.0
- * Requires Plugins: gravityforms
+ * Requires PHP: 7.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -1315,7 +1314,10 @@ function ejgf_maybe_save() {
 	$meta_key = EJGF_META_PREFIX . $user_id;
 	$raw      = isset( $_POST['ejgf_score'] ) ? sanitize_text_field( wp_unslash( $_POST['ejgf_score'] ) ) : '';
 
-	if ( $entry_id ) {
+	// The entry must exist and belong to the form currently being judged, so a
+	// judge cannot attach score meta to arbitrary entries of other forms.
+	$entry = ( $entry_id && class_exists( 'GFAPI' ) ) ? GFAPI::get_entry( $entry_id ) : null;
+	if ( $entry_id && ! is_wp_error( $entry ) && $entry && (int) rgar( $entry, 'form_id' ) === $form_id ) {
 		if ( '' === $raw ) {
 			gform_delete_meta( $entry_id, $meta_key ); // blank = unscored
 		} else {
