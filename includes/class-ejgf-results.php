@@ -87,6 +87,18 @@ class EJGF_Results {
 			esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 			'</p>';
 
+		$closed_at = ejgf_entries_closed_at();
+		if ( $closed_at ) {
+			$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $closed_at );
+			echo '<p style="color:#646970;font-size:12px;">' . esc_html(
+				sprintf(
+					/* translators: %s: date/time entries were closed. */
+					__( 'Entries closed as of %s — judging a fixed set. Manage this on the Judging screen.', 'entry-judging-for-gravity-forms' ),
+					$when
+				)
+			) . '</p>';
+		}
+
 		if ( 0 === $total_entries ) {
 			echo '<p>' . esc_html__( 'No entries yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 			return;
@@ -162,6 +174,7 @@ class EJGF_Results {
 					echo '</tr>';
 				}
 				echo '</tbody></table>';
+				echo '<p class="description" style="max-width:620px;">' . esc_html__( 'A judge\'s count includes any entries marked "Abstain (conflict of interest)" — a recusal is complete for that judge, just excluded from that entry\'s average.', 'entry-judging-for-gravity-forms' ) . '</p>';
 			}
 
 			echo '<form method="post" style="margin-top:16px;">';
@@ -189,7 +202,8 @@ class EJGF_Results {
 				'</p></div>';
 		}
 
-		$scores_by_entry = ejgf_get_entry_scores( $form_id );
+		$scores_by_entry   = ejgf_get_entry_scores( $form_id );
+		$abstains_by_entry = ejgf_get_entry_abstain_counts( $form_id );
 
 		$rows = array();
 		foreach ( $entries as $entry ) {
@@ -197,10 +211,11 @@ class EJGF_Results {
 			$scores = isset( $scores_by_entry[ $eid ] ) ? $scores_by_entry[ $eid ] : array();
 			$count  = count( $scores );
 			$rows[] = array(
-				'entry_id' => $eid,
-				'count'    => $count,
-				'avg'      => $count ? array_sum( $scores ) / $count : null,
-				'scores'   => $scores,
+				'entry_id'      => $eid,
+				'count'         => $count,
+				'avg'           => $count ? array_sum( $scores ) / $count : null,
+				'scores'        => $scores,
+				'abstain_count' => isset( $abstains_by_entry[ $eid ] ) ? $abstains_by_entry[ $eid ] : 0,
 			);
 		}
 
@@ -270,11 +285,22 @@ class EJGF_Results {
 			/* translators: %d: entry ID. */
 			$entry_label    = sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $r['entry_id'] );
 
+			$scored_cell = esc_html( (string) $r['count'] );
+			if ( $r['abstain_count'] > 0 ) {
+				$scored_cell .= ' <span style="color:#8c8f94;font-size:12px;">' . esc_html(
+					sprintf(
+						/* translators: %d: number of judges who recused themselves from this entry (conflict of interest). */
+						_n( '(%d judge recused)', '(%d judges recused)', $r['abstain_count'], 'entry-judging-for-gravity-forms' ),
+						$r['abstain_count']
+					)
+				) . '</span>';
+			}
+
 			echo '<tr>';
 			echo '<td>' . wp_kses_post( $rank_cell ) . '</td>';
 			echo '<td><a href="' . esc_url( $entry_url ) . '">' . esc_html( $entry_label ) . '</a></td>';
 			echo '<td>' . wp_kses_post( $avg_cell ) . '</td>';
-			echo '<td>' . esc_html( (string) $r['count'] ) . '</td>';
+			echo '<td>' . wp_kses_post( $scored_cell ) . '</td>';
 			echo '<td>' . wp_kses_post( $scores_cell ) . '</td>';
 			foreach ( $extra_cols as $col_id => $col_label ) {
 				/**

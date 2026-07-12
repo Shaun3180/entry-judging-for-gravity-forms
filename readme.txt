@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,10 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 * **Reveal lock** — results stay hidden until every assigned judge has scored every entry, which keeps judging fair.
 * **Ranked results** — entries are ranked by average score, with a per-judge score breakdown, and a completion tracker showing which judges are done.
 * **Admin override** — force-reveal results early (and re-lock them) when a judge cannot finish.
+* **Close entries for judging** — freeze the entry pool once judging is under way, so a late submission can't silently re-lock a finished round.
+* **Progress at a glance** — a live "X of Y scored" indicator and progress bar, a "Show unscored only" filter, and a "Jump to next unscored" button make large entry pools fast to work through.
+* **One entry at a time** — an optional card-stack view shows a single entry at once with Prev/Next navigation and keyboard shortcuts (arrows to move, Enter to score and advance), for judges who prefer to focus on one submission at a time.
+* **Recusal for conflicts of interest** — a judge who knows an entrant can mark "Abstain (conflict of interest)" instead of guessing or blocking the reveal. It counts as complete for that judge and is excluded from that entry's average.
 
 = Requires Gravity Forms =
 
@@ -71,7 +75,7 @@ Yes. Assigning a user as a judge grants only access to the Judging screen — no
 
 = Whose scores count toward the results? =
 
-By default, only currently-assigned judges' scores count toward averages and rankings. An option lets you also include scores left by administrators or by users who are no longer assigned.
+Once you've assigned judges, only their scores count toward averages and rankings by default. An option lets you also include scores left by administrators or by users who are no longer assigned. Before any judges are assigned, every score counts automatically — handy if you (the admin) are judging solo — and it switches to the safer "assigned judges only" behavior the moment you assign a real panel.
 
 == Screenshots ==
 
@@ -82,6 +86,30 @@ By default, only currently-assigned judges' scores count toward averages and ran
 
 == Changelog ==
 
+= 1.5.1 =
+* Scores now count automatically before any judges are assigned, so a solo admin judging their own contest sees results without needing to enable "Also count scores from unassigned users and administrators" first. The moment a real judge is assigned, counting reverts to the safer "assigned judges only" default. No change for sites that already have judges assigned.
+
+= 1.5.0 =
+* Move all JavaScript out of inline `<script>` tags and into properly registered, versioned files (`wp_enqueue_script()`), loaded only on the Judging and Settings screens rather than admin-wide. No functional changes for judges or administrators.
+
+= 1.4.0 =
+* Add "Abstain (conflict of interest)" to the Judging screen: a judge who knows an entrant can recuse themselves from that one entry instead of guessing or leaving it unscored. A recusal counts as complete toward that judge's progress (so it doesn't block the reveal lock) but is excluded from that entry's average.
+* The Results screen now shows how many judges recused from an entry alongside its score count, so a lower judge count isn't mistaken for an unfinished judge.
+
+= 1.3.0 =
+* Add an optional "One entry at a time" card-stack view to the Judging screen: a single entry is shown at once with Prev/Next buttons and a position indicator, instead of the full scrolling list.
+* Add keyboard shortcuts for stack view: left/right arrows (or N/P) to move between entries, Enter to jump into the score field and, from the score field, to save and advance, and U to toggle "Show unscored only".
+* The view choice is remembered per browser, the same way "Show unscored only" already is, and has no effect on scoring, saved data, or Results.
+
+= 1.2.0 =
+* Add a live "X of Y scored" progress indicator and bar to the Judging screen.
+* Add a "Show unscored only" filter (remembered per browser) so a judge can hide entries they've already scored.
+* Add a "Jump to next unscored" button that scrolls straight to the next entry that still needs a score and focuses its score field.
+* Entry cards now update their scored state instantly on autosave, without a page reload.
+
+= 1.1.0 =
+* Add "Close entries for judging" on the Judging screen: freezes the entry pool as of the moment you close it, so submissions that arrive afterward are excluded from judging, completion counts and Results instead of silently re-locking a finished round. Reopen at any time; closing resets automatically when you switch to a different form.
+
 = 1.0.0 =
 * Initial WordPress.org release.
 * Blind judging with configurable judge-visible fields (Name and Email hidden by default).
@@ -90,6 +118,24 @@ By default, only currently-assigned judges' scores count toward averages and ran
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.5.1 =
+Solo admin judging without a separate judge account? Your scores now count by default until you assign a real judge panel. Safe to update; no effect once judges are assigned.
+
+= 1.5.0 =
+Internal fix: JavaScript now loads via wp_enqueue_script() instead of inline <script> tags, addressing a WordPress.org plugin review requirement. No visible changes. Safe to update.
+
+= 1.4.0 =
+Adds "Abstain (conflict of interest)" so a judge can recuse from a single entry instead of guessing or leaving it unscored. No settings changes required. Safe to update.
+
+= 1.3.0 =
+Adds an optional "One entry at a time" card-stack view with Prev/Next navigation and keyboard shortcuts to the Judging screen. Purely a display option judges can toggle on; no settings changes required. Safe to update.
+
+= 1.2.0 =
+Adds a progress indicator, an unscored-only filter, and a jump-to-next-unscored button to the Judging screen. No settings changes required. Safe to update.
+
+= 1.1.0 =
+Adds "Close entries for judging" so late submissions can't silently re-lock a finished round. No action required to upgrade.
 
 = 1.0.0 =
 Initial WordPress.org release.

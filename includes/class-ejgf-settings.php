@@ -67,11 +67,14 @@ class EJGF_Settings {
 
 		$include_unassigned = ! empty( $_POST['ejgf_include_unassigned'] );
 
-		// Preserve the manual reveal override across normal saves, but re-lock when
-		// the form changes (a new contest starts locked).
-		$force_reveal = ! empty( $prev['force_reveal'] );
+		// Preserve the manual reveal override and the closed-entries cutoff across
+		// normal saves, but reset both when the form changes (a new contest
+		// starts open and locked).
+		$force_reveal      = ! empty( $prev['force_reveal'] );
+		$entries_closed_at = (int) $prev['entries_closed_at'];
 		if ( $form_id !== (int) $prev['form_id'] ) {
-			$force_reveal = false;
+			$force_reveal      = false;
+			$entries_closed_at = 0;
 		}
 
 		update_option(
@@ -83,6 +86,7 @@ class EJGF_Settings {
 				'visible_fields'     => $visible,
 				'force_reveal'       => $force_reveal,
 				'include_unassigned' => $include_unassigned,
+				'entries_closed_at'  => $entries_closed_at,
 			)
 		);
 
@@ -182,7 +186,7 @@ class EJGF_Settings {
 		echo '<tr><th scope="row">' . esc_html__( 'Scores counted', 'entry-judging-for-gravity-forms' ) . '</th><td>';
 		echo '<label><input type="checkbox" name="ejgf_include_unassigned" value="1" ' . checked( ! empty( $settings['include_unassigned'] ), true, false ) . ' /> ' .
 			esc_html__( 'Also count scores from unassigned users and administrators', 'entry-judging-for-gravity-forms' ) . '</label>';
-		echo '<p class="description">' . esc_html__( 'By default only currently-assigned judges\' scores count toward averages, rankings and export. Enable this to also include scores left by people who are no longer assigned or by admins trying out the judging screen.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Once judges are assigned, only their scores count toward averages, rankings and export by default. Enable this to also include scores left by people who are no longer assigned or by admins trying out the judging screen. (Until any judges are assigned, every score counts automatically — there\'s no panel yet to protect.)', 'entry-judging-for-gravity-forms' ) . '</p>';
 		echo '</td></tr>';
 
 		// Field selection. The list loads live (via AJAX) when the form changes;
@@ -217,42 +221,6 @@ class EJGF_Settings {
 		echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 			esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 		echo '</form>';
-
-		// Live field loading when the form picker changes.
-		$loading_txt = esc_html__( 'Loading fields…', 'entry-judging-for-gravity-forms' );
-		$error_txt   = esc_html__( 'Could not load fields.', 'entry-judging-for-gravity-forms' );
-		?>
-		<script>
-		( function () {
-			var sel  = document.getElementById( 'ejgf_form_id' );
-			var wrap = document.getElementById( 'ejgf-fields-wrap' );
-			if ( ! sel || ! wrap ) {
-				return;
-			}
-			var nonce = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_settings_fields' ) ); ?>;
-			sel.addEventListener( 'change', function () {
-				var fid = sel.value;
-				if ( ! fid || '0' === fid ) {
-					wrap.innerHTML = '<p class="description">' + wrap.getAttribute( 'data-empty' ) + '</p>';
-					return;
-				}
-				wrap.innerHTML = '<p class="description"><span class="spinner is-active" style="float:none;margin:0 6px 0 0;"></span>' + <?php echo wp_json_encode( $loading_txt ); ?> + '</p>';
-				var body = new URLSearchParams();
-				body.append( 'action', 'ejgf_form_fields' );
-				body.append( 'nonce', nonce );
-				body.append( 'form_id', fid );
-				fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
-					.then( function ( r ) { return r.json(); } )
-					.then( function ( res ) {
-						wrap.innerHTML = ( res && res.success ) ? res.data.html : '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
-					} )
-					.catch( function () {
-						wrap.innerHTML = '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
-					} );
-			} );
-		} )();
-		</script>
-		<?php
 		echo '</div>';
 	}
 

@@ -16,12 +16,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class EJGF_Admin {
 
+	/** @var string Hook suffix of the top-level Judging page, set in admin_menu(). */
+	private $hook_judging = '';
+
+	/** @var string Hook suffix of the Settings sub-page, set in admin_menu(). */
+	private $hook_settings = '';
+
 	public function __construct() {
 		$this->register_hooks();
 	}
 
 	private function register_hooks(): void {
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 	}
 
 	// ── Menu ──────────────────────────────────────────────────────────────────
@@ -68,6 +75,60 @@ class EJGF_Admin {
 		add_action( 'load-' . $hook_judges, array( $this, 'help_judges' ) );
 		add_action( 'load-' . $hook_results, array( $this, 'help_results' ) );
 		add_action( 'load-' . $hook_settings, array( $this, 'help_settings' ) );
+
+		$this->hook_judging  = $hook_judging;
+		$this->hook_settings = $hook_settings;
+	}
+
+	// ── Assets ───────────────────────────────────────────────────────────────
+
+	/**
+	 * Enqueue each screen's JS only on its own page — never plugin-wide — per
+	 * the $hook_suffix WordPress passes to admin_enqueue_scripts.
+	 *
+	 * Dynamic per-request values (the Judging screen's entry total, both
+	 * screens' nonces, and translated strings) are attached via
+	 * wp_localize_script() rather than baked into the files, so the .js
+	 * itself stays static and cacheable. The Judging screen's count of
+	 * entries isn't known yet at this hook, so EJGF_Judging::render_page()
+	 * calls wp_localize_script() again once it has that value — localizing
+	 * an already-enqueued handle from a later hook is a normal, supported
+	 * pattern (it only appends data; it doesn't need to happen before the
+	 * script is printed in the footer).
+	 *
+	 * @param string $hook_suffix The current admin page's hook suffix.
+	 */
+	public function enqueue_assets( $hook_suffix ): void {
+		if ( $hook_suffix === $this->hook_judging ) {
+			wp_enqueue_script(
+				'ejgf-judging',
+				EJGF_PLUGIN_URL . 'assets/js/judging.js',
+				array(),
+				EJGF_VERSION,
+				true
+			);
+		}
+
+		if ( $hook_suffix === $this->hook_settings ) {
+			wp_enqueue_script(
+				'ejgf-settings',
+				EJGF_PLUGIN_URL . 'assets/js/settings.js',
+				array(),
+				EJGF_VERSION,
+				true
+			);
+			wp_localize_script(
+				'ejgf-settings',
+				'ejgfSettings',
+				array(
+					'nonce'   => wp_create_nonce( 'ejgf_settings_fields' ),
+					'strings' => array(
+						'loading' => __( 'Loading fields…', 'entry-judging-for-gravity-forms' ),
+						'error'   => __( 'Could not load fields.', 'entry-judging-for-gravity-forms' ),
+					),
+				)
+			);
+		}
 	}
 
 	// ── Contextual Help tabs ────────────────────────────────────────────────────
@@ -96,7 +157,8 @@ class EJGF_Admin {
 					. '<li>' . esc_html__( 'Administrators designate judges on the Judges screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
 					. '<li>' . esc_html__( 'Judges score every entry on this screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
 					. '<li>' . esc_html__( 'Results stay hidden until all judges finish, then rankings appear on the Results screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
-					. '</ol>',
+					. '</ol>'
+					. '<p>' . esc_html__( 'Once judging is under way, use "Close entries for judging" at the top of this screen to freeze the entry pool — otherwise a late submission counts against every judge and can silently re-lock Results.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
 	}
@@ -120,7 +182,8 @@ class EJGF_Admin {
 				'title'   => __( 'Results & the reveal lock', 'entry-judging-for-gravity-forms' ),
 				'content' =>
 					'<p>' . esc_html__( 'Entries are ranked by their average score. Results stay hidden until every assigned judge has scored every entry, which keeps judging fair.', 'entry-judging-for-gravity-forms' ) . '</p>'
-					. '<p>' . esc_html__( 'If a judge cannot finish, use "Reveal results now" to override the lock. You can re-lock at any time.', 'entry-judging-for-gravity-forms' ) . '</p>',
+					. '<p>' . esc_html__( 'If a judge cannot finish, use "Reveal results now" to override the lock. You can re-lock at any time.', 'entry-judging-for-gravity-forms' ) . '</p>'
+					. '<p>' . esc_html__( 'If new entries keep re-locking a finished round, close entries for judging on the Judging screen so late submissions are excluded.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
 	}
