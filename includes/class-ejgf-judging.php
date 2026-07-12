@@ -21,6 +21,7 @@ class EJGF_Judging {
 
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save' ) );
+		add_action( 'admin_init', array( $this, 'maybe_toggle_close_entries' ) );
 		add_action( 'wp_ajax_ejgf_autosave_score', array( $this, 'ajax_autosave_score' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_autosave_script' ) );
 	}
@@ -58,6 +59,39 @@ class EJGF_Judging {
 		wp_safe_redirect(
 			add_query_arg(
 				array( 'page' => EJGF_MENU_SLUG, 'saved' => '1' ),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	// ── Close entries for judging ────────────────────────────────────────────────
+
+	/**
+	 * Freeze (or reopen) the entry pool judges score against.
+	 *
+	 * Closing snapshots "now" as a cutoff in the entries_closed_at setting.
+	 * ejgf_get_all_entries() then excludes anything submitted after it, which
+	 * keeps the judged set — and therefore completion counts and Results —
+	 * stable once a panel starts finishing up.
+	 */
+	public function maybe_toggle_close_entries(): void {
+		if ( ! isset( $_POST['ejgf_toggle_close_entries'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		check_admin_referer( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+
+		$closing                       = ( '1' === sanitize_text_field( wp_unslash( $_POST['ejgf_toggle_close_entries'] ) ) );
+		$settings                      = ejgf_get_settings();
+		$settings['entries_closed_at'] = $closing ? time() : 0;
+		update_option( EJGF_OPTION, $settings );
+
+		wp_safe_redirect(
+			add_query_arg(
+				array( 'page' => EJGF_MENU_SLUG, 'entries_closed' => $closing ? '1' : '0' ),
 				admin_url( 'admin.php' )
 			)
 		);
@@ -132,17 +166,276 @@ class EJGF_Judging {
 		);
 	}
 
+	/**
+	 * Print the script driving the progress bar, the "show unscored only"
+	 * filter, "jump to next unscored", and the "one entry at a time" stack
+	 * view with Prev/Next navigation and keyboard shortcuts (markup from
+	 * ejgf_judging_progress_html()).
+	 *
+	 * Reads/writes the ejgf-card--scored / ejgf-card--unscored classes that
+	 * render_entry() sets on each card, and listens for the ejgf:scoreChanged
+	 * event dispatched by the autosave script (and, for add-ons that render
+	 * their own scoring UI via the ejgf_score_ui action, whatever dispatches
+	 * that event on their behalf) so everything updates without a reload.
+	 *
+	 * Stack mode is a client-side, per-browser preference (localStorage) —
+	 * nothing about it is stored server-side or changes what render_entry()
+	 * outputs; it only changes which already-rendered cards are visible.
+	 *
+	 * @param int $total Total entries in the judged pool.
+	 */
+	public function print_progress_script( int $total ): void {
+		?>
+		<script>
+		( function () {
+			var total   = <?php echo (int) $total; ?>;
+			var strings = {
+				of:      <?php echo wp_json_encode( __( 'of', 'entry-judging-for-gravity-forms' ) ); ?>,
+				scored:  <?php echo wp_json_encode( __( 'scored', 'entry-judging-for-gravity-forms' ) ); ?>,
+				allDone: <?php echo wp_json_encode( __( 'All entries scored', 'entry-judging-for-gravity-forms' ) ); ?>
+			};
+
+			var cards       = Array.prototype.slice.call( document.querySelectorAll( '.ejgf-card' ) );
+			var countEl     = document.getElementById( 'ejgf-progress-count' );
+			var barEl       = document.getElementById( 'ejgf-progress-bar-fill' );
+			var toggle      = document.getElementById( 'ejgf-toggle-unscored' );
+			var jumpBtn     = document.getElementById( 'ejgf-jump-unscored' );
+			var stackToggle = document.getElementById( 'ejgf-toggle-stack' );
+			var stackNav    = document.getElementById( 'ejgf-stack-nav' );
+			var stackPrev   = document.getElementById( 'ejgf-stack-prev' );
+			var stackNext   = document.getElementById( 'ejgf-stack-next' );
+			var stackPos    = document.getElementById( 'ejgf-stack-position' );
+
+			// Stack mode is purely a display preference layered on top of the
+			// existing cards; currentCard (an element, not an index) is what's
+			// shown when it's on. Tracking the element itself — rather than a
+			// numeric position — keeps it valid across filter changes and score
+			// updates without extra bookkeeping.
+			var stackMode    = false;
+			var currentCard  = null;
+			try {
+				stackMode = ( window.localStorage.getItem( 'ejgf_view_mode' ) === 'stack' );
+			} catch ( err ) {}
+
+			function scoredCount() {
+				return cards.filter( function ( c ) { return c.classList.contains( 'ejgf-card--scored' ); } ).length;
+			}
+
+			function updateProgress() {
+				var scored = scoredCount();
+				if ( countEl ) {
+					countEl.textContent = scored + ' ' + strings.of + ' ' + total + ' ' + strings.scored;
+				}
+				if ( barEl ) {
+					barEl.style.width = ( total ? Math.round( ( scored / total ) * 100 ) : 0 ) + '%';
+				}
+			}
+
+			// Cards the "show unscored only" filter allows, in DOM order —
+			// the pool both list mode and stack mode navigate/display within.
+			function visiblePool() {
+				var hideScored = !! ( toggle && toggle.checked );
+				return cards.filter( function ( c ) {
+					return ! ( hideScored && c.classList.contains( 'ejgf-card--scored' ) );
+				} );
+			}
+
+			function updateStackNav( pool ) {
+				if ( ! stackNav ) { return; }
+				stackNav.style.display = stackMode ? 'flex' : 'none';
+				if ( ! stackMode ) { return; }
+				var idx = pool.indexOf( currentCard );
+				if ( stackPos ) {
+					stackPos.textContent = pool.length ? ( ( idx + 1 ) + ' ' + strings.of + ' ' + pool.length ) : strings.allDone;
+				}
+				if ( stackPrev ) { stackPrev.disabled = ( idx <= 0 ); }
+				if ( stackNext ) { stackNext.disabled = ( idx === -1 || idx >= pool.length - 1 ); }
+			}
+
+			// Single source of truth for what's visible: recomputed after every
+			// filter change, mode switch, navigation, or score update so list
+			// mode and stack mode never fight over a card's display style.
+			function renderView() {
+				var pool = visiblePool();
+				if ( stackMode ) {
+					if ( ! currentCard || pool.indexOf( currentCard ) === -1 ) {
+						currentCard = pool[ 0 ] || null;
+					}
+					cards.forEach( function ( c ) {
+						c.style.display = ( c === currentCard ) ? '' : 'none';
+					} );
+				} else {
+					cards.forEach( function ( c ) {
+						c.style.display = ( pool.indexOf( c ) !== -1 ) ? '' : 'none';
+					} );
+				}
+				updateStackNav( pool );
+			}
+
+			function goTo( card ) {
+				if ( ! card ) { return; }
+				currentCard = card;
+				renderView();
+				card.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+			}
+
+			function goNext() {
+				var pool = visiblePool();
+				var idx  = pool.indexOf( currentCard );
+				if ( idx === -1 ) { goTo( pool[ 0 ] ); return; }
+				if ( idx < pool.length - 1 ) { goTo( pool[ idx + 1 ] ); }
+			}
+
+			function goPrev() {
+				var pool = visiblePool();
+				var idx  = pool.indexOf( currentCard );
+				if ( idx > 0 ) { goTo( pool[ idx - 1 ] ); }
+			}
+
+			document.addEventListener( 'ejgf:scoreChanged', function ( e ) {
+				var card = document.querySelector( '.ejgf-card[data-ejgf-entry-id="' + e.detail.entryId + '"]' );
+				if ( card ) {
+					card.classList.toggle( 'ejgf-card--scored', e.detail.scored );
+					card.classList.toggle( 'ejgf-card--unscored', ! e.detail.scored );
+				}
+				updateProgress();
+				renderView();
+			} );
+
+			if ( toggle ) {
+				// localStorage may be unavailable (private browsing, locked-down
+				// environments); the filter still works for the session either way.
+				try {
+					toggle.checked = ( window.localStorage.getItem( 'ejgf_hide_scored' ) === '1' );
+				} catch ( err ) {}
+				toggle.addEventListener( 'change', function () {
+					try {
+						window.localStorage.setItem( 'ejgf_hide_scored', toggle.checked ? '1' : '0' );
+					} catch ( err ) {}
+					renderView();
+				} );
+			}
+
+			if ( jumpBtn ) {
+				jumpBtn.addEventListener( 'click', function () {
+					var pool     = visiblePool();
+					var fromIdx  = stackMode ? Math.max( 0, pool.indexOf( currentCard ) ) : -1;
+					// In stack mode, search forward from the current card (wrapping
+					// around) so "jump" always means "the next one", not "the first
+					// one" if that happens to be the card already on screen.
+					var ordered  = ( fromIdx > -1 ) ? pool.slice( fromIdx + 1 ).concat( pool.slice( 0, fromIdx + 1 ) ) : pool;
+					var next     = ordered.filter( function ( c ) { return c.classList.contains( 'ejgf-card--unscored' ); } )[ 0 ];
+					if ( ! next ) {
+						var original = jumpBtn.textContent;
+						jumpBtn.textContent = strings.allDone;
+						setTimeout( function () { jumpBtn.textContent = original; }, 1800 );
+						return;
+					}
+					if ( stackMode ) {
+						goTo( next );
+					} else {
+						next.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+					}
+					var input = next.querySelector( 'input[name="ejgf_score"]' );
+					if ( input ) { input.focus(); }
+				} );
+			}
+
+			if ( stackToggle ) {
+				stackToggle.checked = stackMode;
+				stackToggle.addEventListener( 'change', function () {
+					stackMode = stackToggle.checked;
+					try {
+						window.localStorage.setItem( 'ejgf_view_mode', stackMode ? 'stack' : 'list' );
+					} catch ( err ) {}
+					renderView();
+					if ( stackMode && currentCard ) {
+						currentCard.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+					}
+				} );
+			}
+
+			if ( stackPrev ) { stackPrev.addEventListener( 'click', goPrev ); }
+			if ( stackNext ) { stackNext.addEventListener( 'click', goNext ); }
+
+			// Keyboard shortcuts only act in stack mode, and never hijack typing
+			// in the score field or any other input an add-on might render (e.g.
+			// a feedback textarea from ejgf_entry_card_footer / ejgf_score_ui).
+			document.addEventListener( 'keydown', function ( e ) {
+				if ( ! stackMode || e.altKey || e.ctrlKey || e.metaKey ) { return; }
+
+				var target        = e.target;
+				var tag           = target && target.tagName;
+				var isScoreInput  = ( tag === 'INPUT' && target.name === 'ejgf_score' );
+				var isOtherEditable = ( tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ( target && target.isContentEditable ) ) && ! isScoreInput;
+
+				if ( isOtherEditable ) { return; }
+
+				if ( isScoreInput ) {
+					if ( 'Enter' === e.key ) {
+						e.preventDefault();
+						target.blur(); // Triggers the existing 'change' listener → autosave.
+						goNext();
+					}
+					return; // Leave arrow keys/digits to normal editing while a score field is focused.
+				}
+
+				switch ( e.key ) {
+					case 'ArrowRight':
+					case 'n':
+					case 'N':
+						e.preventDefault();
+						goNext();
+						break;
+					case 'ArrowLeft':
+					case 'p':
+					case 'P':
+						e.preventDefault();
+						goPrev();
+						break;
+					case 'u':
+					case 'U':
+						if ( toggle ) {
+							toggle.checked = ! toggle.checked;
+							toggle.dispatchEvent( new Event( 'change' ) );
+						}
+						break;
+					case 'Enter':
+						e.preventDefault();
+						var input = currentCard && currentCard.querySelector( 'input[name="ejgf_score"]' );
+						if ( input ) {
+							input.focus();
+							if ( input.select ) { input.select(); }
+						}
+						break;
+					default:
+						return;
+				}
+			} );
+
+			if ( stackMode && ! currentCard ) {
+				currentCard = visiblePool()[ 0 ] || null;
+			}
+			updateProgress();
+			renderView();
+		} )();
+		</script>
+		<?php
+	}
+
 	// ── Entry card ──────────────────────────────────────────────────────────────
 
 	/**
 	 * Render a single entry: blind view + score input.
 	 */
 	public function render_entry( $form, $entry, $current_score ): void {
-		$visible = array_map( 'strval', ejgf_visible_field_ids( $form ) );
-		$min     = ejgf_get_score_min();
-		$max     = ejgf_get_score_max();
+		$visible    = array_map( 'strval', ejgf_visible_field_ids( $form ) );
+		$min        = ejgf_get_score_min();
+		$max        = ejgf_get_score_max();
+		$is_scored  = ( '' !== $current_score );
+		$card_class = 'ejgf-card ' . ( $is_scored ? 'ejgf-card--scored' : 'ejgf-card--unscored' );
 		?>
-		<div class="ejgf-card" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
+		<div class="<?php echo esc_attr( $card_class ); ?>" data-ejgf-entry-id="<?php echo esc_attr( $entry['id'] ); ?>" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
 			<div style="color:#646970;font-size:12px;margin-bottom:10px;">
 				<?php /* translators: %d: entry ID. */ echo esc_html( sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $entry['id'] ) ); ?>
 			</div>
@@ -233,6 +526,56 @@ class EJGF_Judging {
 
 	// ── Judging page ──────────────────────────────────────────────────────────
 
+	/**
+	 * Admin-only status + control for freezing the entry pool. Shown above the
+	 * entry cards so it's visible in the same place judges are scoring.
+	 *
+	 * @param int $form_id Active form ID.
+	 */
+	private function render_close_entries_control( $form_id ): void {
+		$closed_at = ejgf_entries_closed_at();
+
+		echo '<div class="notice notice-info inline" style="margin:0 0 14px;max-width:780px;"><p>';
+
+		if ( $closed_at ) {
+			$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $closed_at );
+			echo esc_html(
+				sprintf(
+					/* translators: %s: date/time entries were closed. */
+					__( 'Entries closed as of %s. The judged set is frozen, so new submissions won\'t reopen a finished round.', 'entry-judging-for-gravity-forms' ),
+					$when
+				)
+			);
+
+			$late = ejgf_late_entry_count( $form_id );
+			if ( $late > 0 ) {
+				echo ' ' . esc_html(
+					sprintf(
+						/* translators: %d: number of entries submitted after entries were closed. */
+						_n( '%d entry has arrived since and is excluded from this round.', '%d entries have arrived since and are excluded from this round.', $late, 'entry-judging-for-gravity-forms' ),
+						$late
+					)
+				);
+			}
+
+			echo '</p><form method="post" style="margin-top:8px;">';
+			wp_nonce_field( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+			echo '<input type="hidden" name="ejgf_toggle_close_entries" value="0" />';
+			echo '<button type="submit" class="button button-small">' . esc_html__( 'Reopen entries', 'entry-judging-for-gravity-forms' ) . '</button>';
+			echo '</form>';
+		} else {
+			esc_html_e( 'Entries are open — new submissions are picked up automatically until you close them.', 'entry-judging-for-gravity-forms' );
+			echo '</p><form method="post" style="margin-top:8px;">';
+			wp_nonce_field( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+			echo '<input type="hidden" name="ejgf_toggle_close_entries" value="1" />';
+			echo '<button type="submit" class="button button-small">' . esc_html__( 'Close entries for judging', 'entry-judging-for-gravity-forms' ) . '</button>';
+			echo '</form>';
+			echo '<p class="description" style="margin-top:6px;">' . esc_html__( 'Close entries once judging is under way to stop a late submission from silently re-locking Results.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		}
+
+		echo '</div>';
+	}
+
 	public function render_page(): void {
 		if ( ! ejgf_current_user_can_judge() ) {
 			return;
@@ -272,11 +615,22 @@ class EJGF_Judging {
 			echo '<div class="notice notice-success is-dismissible"><p>' .
 				esc_html__( 'Score saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 		}
+		if ( isset( $_GET['entries_closed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			$closed_flag = sanitize_text_field( wp_unslash( $_GET['entries_closed'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			$msg         = ( '1' === $closed_flag )
+				? __( 'Entries closed. New submissions will not be included in this judging round.', 'entry-judging-for-gravity-forms' )
+				: __( 'Entries reopened. New submissions will be included again.', 'entry-judging-for-gravity-forms' );
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $msg ) . '</p></div>';
+		}
 
 		echo '<p style="color:#646970;">' .
 			/* translators: %s: form title. */
 			esc_html( sprintf( __( 'Scoring: %s. Submitter and nominee identities are hidden.', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 			'</p>';
+
+		if ( $can_configure ) {
+			$this->render_close_entries_control( $form_id );
+		}
 
 		if ( $can_configure && empty( ejgf_get_assigned_judges() ) ) {
 			$judges_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-judges' );
@@ -300,10 +654,26 @@ class EJGF_Judging {
 		$user_id  = get_current_user_id();
 		$meta_key = EJGF_META_PREFIX . $user_id;
 
+		// Look up each entry's current score once, so the progress count above
+		// the list and the card render below it agree and don't double-query.
+		$current_scores = array();
 		foreach ( $entries as $entry ) {
-			$stored        = gform_get_meta( $entry['id'], $meta_key );
-			$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
-			$this->render_entry( $form, $entry, $current_score );
+			$stored                         = gform_get_meta( $entry['id'], $meta_key );
+			$current_scores[ $entry['id'] ] = ( false === $stored || null === $stored ) ? '' : (string) $stored;
+		}
+		$scored_count = count(
+			array_filter(
+				$current_scores,
+				static function ( $score ) {
+					return '' !== $score;
+				}
+			)
+		);
+
+		echo ejgf_judging_progress_html( $scored_count, count( $entries ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built entirely from esc_html()/esc_attr() internally.
+
+		foreach ( $entries as $entry ) {
+			$this->render_entry( $form, $entry, $current_scores[ $entry['id'] ] );
 		}
 
 		echo '</div>';

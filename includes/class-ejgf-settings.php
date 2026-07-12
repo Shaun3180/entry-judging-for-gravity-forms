@@ -68,11 +68,14 @@ class EJGF_Settings {
 
 		$include_unassigned = ! empty( $_POST['ejgf_include_unassigned'] );
 
-		// Preserve the manual reveal override across normal saves, but re-lock when
-		// the form changes (a new contest starts locked).
-		$force_reveal = ! empty( $prev['force_reveal'] );
+		// Preserve the manual reveal override and the closed-entries cutoff across
+		// normal saves, but reset both when the form changes (a new contest
+		// starts open and locked).
+		$force_reveal      = ! empty( $prev['force_reveal'] );
+		$entries_closed_at = (int) $prev['entries_closed_at'];
 		if ( $form_id !== (int) $prev['form_id'] ) {
-			$force_reveal = false;
+			$force_reveal      = false;
+			$entries_closed_at = 0;
 		}
 
 		update_option(
@@ -84,6 +87,7 @@ class EJGF_Settings {
 				'visible_fields'     => $visible,
 				'force_reveal'       => $force_reveal,
 				'include_unassigned' => $include_unassigned,
+				'entries_closed_at'  => $entries_closed_at,
 			)
 		);
 

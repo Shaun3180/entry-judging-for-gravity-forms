@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,9 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 * **Reveal lock** — results stay hidden until every assigned judge has scored every entry, which keeps judging fair.
 * **Ranked results** — entries are ranked by average score, with a per-judge score breakdown, and a completion tracker showing which judges are done.
 * **Admin override** — force-reveal results early (and re-lock them) when a judge cannot finish.
+* **Close entries for judging** — freeze the entry pool once judging is under way, so a late submission can't silently re-lock a finished round.
+* **Progress at a glance** — a live "X of Y scored" indicator and progress bar, a "Show unscored only" filter, and a "Jump to next unscored" button make large entry pools fast to work through.
+* **One entry at a time** — an optional card-stack view shows a single entry at once with Prev/Next navigation and keyboard shortcuts (arrows to move, Enter to score and advance), for judges who prefer to focus on one submission at a time.
 
 = Requires Gravity Forms =
 
@@ -93,6 +96,15 @@ By default, only currently-assigned judges' scores count toward averages and ran
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Adds an optional "One entry at a time" card-stack view with Prev/Next navigation and keyboard shortcuts to the Judging screen. Purely a display option judges can toggle on; no settings changes required. Safe to update.
+
+= 1.2.0 =
+Adds a progress indicator, an unscored-only filter, and a jump-to-next-unscored button to the Judging screen. No settings changes required. Safe to update.
+
+= 1.1.0 =
+Adds "Close entries for judging" so late submissions can't silently re-lock a finished round. No action required to upgrade.
 
 = 1.0.0 =
 Initial WordPress.org release.

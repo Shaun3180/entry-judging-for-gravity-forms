@@ -23,6 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   score_max      int      top of the score scale
  *   visible_fields string[] field IDs judges may see (empty = auto default:
  *                           every input field except Name/Email types)
+ *   entries_closed_at int   GMT timestamp the entry pool was frozen at, or 0
+ *                           if entries are still open (see ejgf_get_all_entries())
  * ---------------------------------------------------------------------- */
 function ejgf_default_settings() {
 	return array(
@@ -35,6 +37,11 @@ function ejgf_default_settings() {
 		// averages, results and export. When true, scores left by unassigned
 		// users or administrators are counted too.
 		'include_unassigned' => false,
+		// 0 = entries stay open (new submissions are picked up automatically).
+		// Non-zero = a GMT timestamp; entries submitted after it are excluded
+		// from judging/completion/results so a late submission can't silently
+		// re-lock a finished round. Set via EJGF_Judging::maybe_toggle_close_entries().
+		'entries_closed_at' => 0,
 	);
 }
 
@@ -56,6 +63,38 @@ function ejgf_get_form_id() {
 	 * @param int $form_id The configured form ID.
 	 */
 	return (int) apply_filters( 'ejgf_active_form_id', (int) ejgf_get_settings()['form_id'] );
+}
+
+/**
+ * GMT timestamp the entry pool was frozen at, or 0 if entries are open.
+ *
+ * @return int
+ */
+function ejgf_entries_closed_at() {
+	return (int) ejgf_get_settings()['entries_closed_at'];
+}
+
+/**
+ * How many entries have arrived after the close-entries cutoff (0 if entries
+ * are open, or there's no form/Gravity Forms). Used to tell an admin how many
+ * late submissions are currently sitting outside the judged set.
+ *
+ * @param int $form_id Form ID.
+ * @return int
+ */
+function ejgf_late_entry_count( $form_id ) {
+	$closed_at = ejgf_entries_closed_at();
+	if ( ! $closed_at || ! $form_id || ! class_exists( 'GFAPI' ) ) {
+		return 0;
+	}
+	$count = GFAPI::count_entries(
+		$form_id,
+		array(
+			'status'     => 'active',
+			'start_date' => gmdate( 'Y-m-d H:i:s', $closed_at + 1 ),
+		)
+	);
+	return is_wp_error( $count ) ? 0 : (int) $count;
 }
 
 function ejgf_get_score_min() {
@@ -255,6 +294,78 @@ function ejgf_score_bar_html( $avg, $min, $max ) {
 	return $out;
 }
 
+/**
+ * Render the Judging screen's progress bar and its "show unscored only" /
+ * "jump to next unscored" controls.
+ *
+ * Purely presentational: the live counting, filtering and scrolling behavior
+ * are wired up by EJGF_Judging::print_progress_script(), which reads the
+ * ejgf-card--scored / ejgf-card--unscored classes this markup's companion
+ * cards carry (see EJGF_Judging::render_entry()).
+ *
+ * @param int $scored Entries the current judge has already scored.
+ * @param int $total  Total entries in the judged pool.
+ * @return string HTML.
+ */
+function ejgf_judging_progress_html( $scored, $total ) {
+	$pct = $total > 0 ? (int) round( $scored / $total * 100 ) : 0;
+
+	ob_start();
+	?>
+	<div class="ejgf-progress" style="max-width:780px;margin:0 0 18px;padding:14px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+		<div>
+			<strong id="ejgf-progress-count" aria-live="polite">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: 1: entries this judge has scored so far, 2: total entries in the judged pool. */
+						__( '%1$d of %2$d scored', 'entry-judging-for-gravity-forms' ),
+						$scored,
+						$total
+					)
+				);
+				?>
+			</strong>
+			<div style="background:#f0f0f1;border-radius:3px;height:8px;width:220px;max-width:100%;overflow:hidden;margin-top:6px;">
+				<div id="ejgf-progress-bar-fill" style="background:#2271b1;height:8px;width:<?php echo esc_attr( $pct ); ?>%;"></div>
+			</div>
+		</div>
+		<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+			<label style="display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;">
+				<input type="checkbox" id="ejgf-toggle-unscored" />
+				<?php esc_html_e( 'Show unscored only', 'entry-judging-for-gravity-forms' ); ?>
+			</label>
+			<button type="button" id="ejgf-jump-unscored" class="button">
+				<?php esc_html_e( 'Jump to next unscored', 'entry-judging-for-gravity-forms' ); ?>
+			</button>
+			<label style="display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;border-left:1px solid #dcdcde;padding-left:16px;">
+				<input type="checkbox" id="ejgf-toggle-stack" />
+				<?php esc_html_e( 'One entry at a time', 'entry-judging-for-gravity-forms' ); ?>
+			</label>
+		</div>
+	</div>
+
+	<?php
+	/**
+	 * Prev/next bar for "one entry at a time" mode. Hidden by default; shown by
+	 * EJGF_Judging::print_progress_script() when stack mode is active (a purely
+	 * client-side, per-browser preference — nothing here is stored server-side).
+	 * Sticky within the wp-admin viewport so it stays reachable while a judge
+	 * scrolls a long entry.
+	 */
+	?>
+	<div id="ejgf-stack-nav" style="display:none;position:sticky;top:32px;z-index:10;max-width:780px;margin:0 0 18px;padding:10px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px;align-items:center;justify-content:space-between;gap:14px;box-shadow:0 1px 2px rgba(0,0,0,.04);">
+		<button type="button" id="ejgf-stack-prev" class="button">&larr; <?php esc_html_e( 'Previous', 'entry-judging-for-gravity-forms' ); ?></button>
+		<span id="ejgf-stack-position" style="font-weight:600;color:#1d2327;white-space:nowrap;"></span>
+		<button type="button" id="ejgf-stack-next" class="button"><?php esc_html_e( 'Next', 'entry-judging-for-gravity-forms' ); ?> &rarr;</button>
+		<span style="color:#646970;font-size:12px;white-space:nowrap;">
+			<?php esc_html_e( 'Keyboard: arrows to move, Enter to score and advance, U for unscored-only', 'entry-judging-for-gravity-forms' ); ?>
+		</span>
+	</div>
+	<?php
+	return ob_get_clean();
+}
+
 if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	/**
 	 * Fetch ALL entries for a form by looping through pages.
@@ -267,6 +378,13 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	 * Entries are restricted to active status (trashed and spam entries are
 	 * excluded) unless the caller explicitly overrides 'status' in $search.
 	 *
+	 * Once an admin closes entries for judging (ejgf_entries_closed_at()), the
+	 * pool is additionally capped to entries created at or before that moment,
+	 * unless the caller explicitly passes its own 'end_date'. This is what
+	 * keeps the judged set stable: without it, a submission that arrives after
+	 * a panel finishes scoring would flip every judge back to "incomplete" and
+	 * silently re-lock Results.
+	 *
 	 * @param int   $form_id Form ID.
 	 * @param array $search  Optional GFAPI search criteria.
 	 * @return array Entries (empty array on error or none found).
@@ -274,6 +392,13 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	function ejgf_get_all_entries( $form_id, $search = array() ) {
 		if ( ! isset( $search['status'] ) ) {
 			$search['status'] = 'active';
+		}
+
+		if ( ! isset( $search['end_date'] ) ) {
+			$closed_at = ejgf_entries_closed_at();
+			if ( $closed_at ) {
+				$search['end_date'] = gmdate( 'Y-m-d H:i:s', $closed_at );
+			}
 		}
 
 		$all       = array();
