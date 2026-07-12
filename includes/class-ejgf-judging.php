@@ -21,6 +21,7 @@ class EJGF_Judging {
 
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save' ) );
+		add_action( 'admin_init', array( $this, 'maybe_toggle_close_entries' ) );
 		add_action( 'wp_ajax_ejgf_autosave_score', array( $this, 'ajax_autosave_score' ) );
 	}
 
@@ -57,6 +58,39 @@ class EJGF_Judging {
 		wp_safe_redirect(
 			add_query_arg(
 				array( 'page' => EJGF_MENU_SLUG, 'saved' => '1' ),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	// ── Close entries for judging ────────────────────────────────────────────────
+
+	/**
+	 * Freeze (or reopen) the entry pool judges score against.
+	 *
+	 * Closing snapshots "now" as a cutoff in the entries_closed_at setting.
+	 * ejgf_get_all_entries() then excludes anything submitted after it, which
+	 * keeps the judged set — and therefore completion counts and Results —
+	 * stable once a panel starts finishing up.
+	 */
+	public function maybe_toggle_close_entries(): void {
+		if ( ! isset( $_POST['ejgf_toggle_close_entries'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		check_admin_referer( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+
+		$closing                       = ( '1' === sanitize_text_field( wp_unslash( $_POST['ejgf_toggle_close_entries'] ) ) );
+		$settings                      = ejgf_get_settings();
+		$settings['entries_closed_at'] = $closing ? time() : 0;
+		update_option( EJGF_OPTION, $settings );
+
+		wp_safe_redirect(
+			add_query_arg(
+				array( 'page' => EJGF_MENU_SLUG, 'entries_closed' => $closing ? '1' : '0' ),
 				admin_url( 'admin.php' )
 			)
 		);
@@ -243,6 +277,56 @@ class EJGF_Judging {
 
 	// ── Judging page ──────────────────────────────────────────────────────────
 
+	/**
+	 * Admin-only status + control for freezing the entry pool. Shown above the
+	 * entry cards so it's visible in the same place judges are scoring.
+	 *
+	 * @param int $form_id Active form ID.
+	 */
+	private function render_close_entries_control( $form_id ): void {
+		$closed_at = ejgf_entries_closed_at();
+
+		echo '<div class="notice notice-info inline" style="margin:0 0 14px;max-width:780px;"><p>';
+
+		if ( $closed_at ) {
+			$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $closed_at );
+			echo esc_html(
+				sprintf(
+					/* translators: %s: date/time entries were closed. */
+					__( 'Entries closed as of %s. The judged set is frozen, so new submissions won\'t reopen a finished round.', 'entry-judging-for-gravity-forms' ),
+					$when
+				)
+			);
+
+			$late = ejgf_late_entry_count( $form_id );
+			if ( $late > 0 ) {
+				echo ' ' . esc_html(
+					sprintf(
+						/* translators: %d: number of entries submitted after entries were closed. */
+						_n( '%d entry has arrived since and is excluded from this round.', '%d entries have arrived since and are excluded from this round.', $late, 'entry-judging-for-gravity-forms' ),
+						$late
+					)
+				);
+			}
+
+			echo '</p><form method="post" style="margin-top:8px;">';
+			wp_nonce_field( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+			echo '<input type="hidden" name="ejgf_toggle_close_entries" value="0" />';
+			echo '<button type="submit" class="button button-small">' . esc_html__( 'Reopen entries', 'entry-judging-for-gravity-forms' ) . '</button>';
+			echo '</form>';
+		} else {
+			esc_html_e( 'Entries are open — new submissions are picked up automatically until you close them.', 'entry-judging-for-gravity-forms' );
+			echo '</p><form method="post" style="margin-top:8px;">';
+			wp_nonce_field( 'ejgf_close_entries', 'ejgf_close_entries_nonce' );
+			echo '<input type="hidden" name="ejgf_toggle_close_entries" value="1" />';
+			echo '<button type="submit" class="button button-small">' . esc_html__( 'Close entries for judging', 'entry-judging-for-gravity-forms' ) . '</button>';
+			echo '</form>';
+			echo '<p class="description" style="margin-top:6px;">' . esc_html__( 'Close entries once judging is under way to stop a late submission from silently re-locking Results.', 'entry-judging-for-gravity-forms' ) . '</p>';
+		}
+
+		echo '</div>';
+	}
+
 	public function render_page(): void {
 		if ( ! ejgf_current_user_can_judge() ) {
 			return;
@@ -282,11 +366,22 @@ class EJGF_Judging {
 			echo '<div class="notice notice-success is-dismissible"><p>' .
 				esc_html__( 'Score saved.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 		}
+		if ( isset( $_GET['entries_closed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			$closed_flag = sanitize_text_field( wp_unslash( $_GET['entries_closed'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			$msg         = ( '1' === $closed_flag )
+				? __( 'Entries closed. New submissions will not be included in this judging round.', 'entry-judging-for-gravity-forms' )
+				: __( 'Entries reopened. New submissions will be included again.', 'entry-judging-for-gravity-forms' );
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $msg ) . '</p></div>';
+		}
 
 		echo '<p style="color:#646970;">' .
 			/* translators: %s: form title. */
 			esc_html( sprintf( __( 'Scoring: %s. Submitter and nominee identities are hidden.', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 			'</p>';
+
+		if ( $can_configure ) {
+			$this->render_close_entries_control( $form_id );
+		}
 
 		if ( $can_configure && empty( ejgf_get_assigned_judges() ) ) {
 			$judges_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-judges' );

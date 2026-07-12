@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,7 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 * **Reveal lock** — results stay hidden until every assigned judge has scored every entry, which keeps judging fair.
 * **Ranked results** — entries are ranked by average score, with a per-judge score breakdown, and a completion tracker showing which judges are done.
 * **Admin override** — force-reveal results early (and re-lock them) when a judge cannot finish.
+* **Close entries for judging** — freeze the entry pool once judging is under way, so a late submission can't silently re-lock a finished round.
 
 = Requires Gravity Forms =
 
@@ -82,6 +83,9 @@ By default, only currently-assigned judges' scores count toward averages and ran
 
 == Changelog ==
 
+= 1.1.0 =
+* Add "Close entries for judging" on the Judging screen: freezes the entry pool as of the moment you close it, so submissions that arrive afterward are excluded from judging, completion counts and Results instead of silently re-locking a finished round. Reopen at any time; closing resets automatically when you switch to a different form.
+
 = 1.0.0 =
 * Initial WordPress.org release.
 * Blind judging with configurable judge-visible fields (Name and Email hidden by default).
@@ -90,6 +94,9 @@ By default, only currently-assigned judges' scores count toward averages and ran
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Adds "Close entries for judging" so late submissions can't silently re-lock a finished round. No action required to upgrade.
 
 = 1.0.0 =
 Initial WordPress.org release.
