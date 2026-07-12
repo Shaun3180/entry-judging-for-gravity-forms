@@ -294,6 +294,56 @@ function ejgf_score_bar_html( $avg, $min, $max ) {
 	return $out;
 }
 
+/**
+ * Render the Judging screen's progress bar and its "show unscored only" /
+ * "jump to next unscored" controls.
+ *
+ * Purely presentational: the live counting, filtering and scrolling behavior
+ * are wired up by EJGF_Judging::print_progress_script(), which reads the
+ * ejgf-card--scored / ejgf-card--unscored classes this markup's companion
+ * cards carry (see EJGF_Judging::render_entry()).
+ *
+ * @param int $scored Entries the current judge has already scored.
+ * @param int $total  Total entries in the judged pool.
+ * @return string HTML.
+ */
+function ejgf_judging_progress_html( $scored, $total ) {
+	$pct = $total > 0 ? (int) round( $scored / $total * 100 ) : 0;
+
+	ob_start();
+	?>
+	<div class="ejgf-progress" style="max-width:780px;margin:0 0 18px;padding:14px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+		<div>
+			<strong id="ejgf-progress-count" aria-live="polite">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: 1: entries this judge has scored so far, 2: total entries in the judged pool. */
+						__( '%1$d of %2$d scored', 'entry-judging-for-gravity-forms' ),
+						$scored,
+						$total
+					)
+				);
+				?>
+			</strong>
+			<div style="background:#f0f0f1;border-radius:3px;height:8px;width:220px;max-width:100%;overflow:hidden;margin-top:6px;">
+				<div id="ejgf-progress-bar-fill" style="background:#2271b1;height:8px;width:<?php echo esc_attr( $pct ); ?>%;"></div>
+			</div>
+		</div>
+		<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+			<label style="display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;">
+				<input type="checkbox" id="ejgf-toggle-unscored" />
+				<?php esc_html_e( 'Show unscored only', 'entry-judging-for-gravity-forms' ); ?>
+			</label>
+			<button type="button" id="ejgf-jump-unscored" class="button">
+				<?php esc_html_e( 'Jump to next unscored', 'entry-judging-for-gravity-forms' ); ?>
+			</button>
+		</div>
+	</div>
+	<?php
+	return ob_get_clean();
+}
+
 if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	/**
 	 * Fetch ALL entries for a form by looping through pages.
