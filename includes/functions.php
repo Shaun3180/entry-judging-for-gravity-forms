@@ -338,7 +338,29 @@ function ejgf_judging_progress_html( $scored, $total ) {
 			<button type="button" id="ejgf-jump-unscored" class="button">
 				<?php esc_html_e( 'Jump to next unscored', 'entry-judging-for-gravity-forms' ); ?>
 			</button>
+			<label style="display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap;border-left:1px solid #dcdcde;padding-left:16px;">
+				<input type="checkbox" id="ejgf-toggle-stack" />
+				<?php esc_html_e( 'One entry at a time', 'entry-judging-for-gravity-forms' ); ?>
+			</label>
 		</div>
+	</div>
+
+	<?php
+	/**
+	 * Prev/next bar for "one entry at a time" mode. Hidden by default; shown by
+	 * EJGF_Judging::print_progress_script() when stack mode is active (a purely
+	 * client-side, per-browser preference — nothing here is stored server-side).
+	 * Sticky within the wp-admin viewport so it stays reachable while a judge
+	 * scrolls a long entry.
+	 */
+	?>
+	<div id="ejgf-stack-nav" style="display:none;position:sticky;top:32px;z-index:10;max-width:780px;margin:0 0 18px;padding:10px 18px;background:#fff;border:1px solid #c3c4c7;border-radius:6px;align-items:center;justify-content:space-between;gap:14px;box-shadow:0 1px 2px rgba(0,0,0,.04);">
+		<button type="button" id="ejgf-stack-prev" class="button">&larr; <?php esc_html_e( 'Previous', 'entry-judging-for-gravity-forms' ); ?></button>
+		<span id="ejgf-stack-position" style="font-weight:600;color:#1d2327;white-space:nowrap;"></span>
+		<button type="button" id="ejgf-stack-next" class="button"><?php esc_html_e( 'Next', 'entry-judging-for-gravity-forms' ); ?> &rarr;</button>
+		<span style="color:#646970;font-size:12px;white-space:nowrap;">
+			<?php esc_html_e( 'Keyboard: arrows to move, Enter to score and advance, U for unscored-only', 'entry-judging-for-gravity-forms' ); ?>
+		</span>
 	</div>
 	<?php
 	return ob_get_clean();
