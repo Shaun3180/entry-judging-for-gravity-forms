@@ -68,6 +68,24 @@ class EJGF_Admin {
 		add_action( 'load-' . $hook_judges, array( $this, 'help_judges' ) );
 		add_action( 'load-' . $hook_results, array( $this, 'help_results' ) );
 		add_action( 'load-' . $hook_settings, array( $this, 'help_settings' ) );
+
+		// Each screen's script is enqueued only on that screen, never admin-wide.
+		// Nesting inside load-{hook} (rather than comparing $hook_suffix inside a
+		// single global admin_enqueue_scripts callback) keeps hook-suffix knowledge
+		// here in the menu registration, while each feature class stays responsible
+		// only for what it enqueues, not when.
+		add_action(
+			'load-' . $hook_judging,
+			function () {
+				add_action( 'admin_enqueue_scripts', array( ejgf()->judging, 'enqueue_assets' ) );
+			}
+		);
+		add_action(
+			'load-' . $hook_settings,
+			function () {
+				add_action( 'admin_enqueue_scripts', array( ejgf()->settings, 'enqueue_assets' ) );
+			}
+		);
 	}
 
 	// ── Contextual Help tabs ────────────────────────────────────────────────────

@@ -133,47 +133,34 @@ class EJGF_Judging {
 	}
 
 	/**
-	 * Print the autosave script on the Judging page (also used by add-ons via the
-	 * ejgf_autosave_config filter so they can reuse the same nonce/strings).
+	 * Register and enqueue the Judging screen's autosave script.
+	 *
+	 * Hooked only for this screen's load-{hook} action (see
+	 * EJGF_Admin::admin_menu()), so it never loads on other admin pages.
+	 * The script itself is a plain static asset; the nonce and translated
+	 * strings it needs are passed in via wp_localize_script().
 	 */
-	public function print_autosave_script(): void {
-		?>
-		<script>
-		( function () {
-			var ajaxUrl = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
-			var nonce   = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_autosave' ) ); ?>;
-			var t = {
-				saving: <?php echo wp_json_encode( esc_html__( 'Saving…', 'entry-judging-for-gravity-forms' ) ); ?>,
-				saved:  <?php echo wp_json_encode( esc_html__( 'Saved', 'entry-judging-for-gravity-forms' ) ); ?>,
-				error:  <?php echo wp_json_encode( esc_html__( 'Not saved — check connection', 'entry-judging-for-gravity-forms' ) ); ?>
-			};
-			function setStatus( el, msg, color ) {
-				if ( el ) { el.textContent = msg; el.style.color = color; }
-			}
-			document.querySelectorAll( 'input[name="ejgf_score"]' ).forEach( function ( inp ) {
-				var form    = inp.closest( 'form' );
-				if ( ! form ) { return; }
-				var hidden  = form.querySelector( 'input[name="ejgf_entry_id"]' );
-				var status  = form.querySelector( '.ejgf-autosave-status' );
-				var stat0   = form.querySelector( '.ejgf-scored-static' );
-				if ( ! hidden ) { return; }
-				inp.addEventListener( 'change', function () {
-					if ( stat0 ) { stat0.style.display = 'none'; }
-					setStatus( status, t.saving, '#646970' );
-					var body = new URLSearchParams();
-					body.append( 'action', 'ejgf_autosave_score' );
-					body.append( 'nonce', nonce );
-					body.append( 'entry_id', hidden.value );
-					body.append( 'score', inp.value );
-					fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
-						.then( function ( r ) { return r.json(); } )
-						.then( function ( res ) { setStatus( status, res && res.success ? ( '✓ ' + t.saved ) : t.error, res && res.success ? '#00a32a' : '#b32d2e' ); } )
-						.catch( function () { setStatus( status, t.error, '#b32d2e' ); } );
-				} );
-			} );
-		} )();
-		</script>
-		<?php
+	public function enqueue_assets(): void {
+		wp_enqueue_script(
+			'ejgf-judging',
+			plugins_url( 'assets/js/judging.js', EJGF_PLUGIN_FILE ),
+			array(),
+			EJGF_VERSION,
+			true
+		);
+		wp_localize_script(
+			'ejgf-judging',
+			'EJGFJudgingData',
+			array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'ejgf_autosave' ),
+				'i18n'    => array(
+					'saving' => esc_html__( 'Saving…', 'entry-judging-for-gravity-forms' ),
+					'saved'  => esc_html__( 'Saved', 'entry-judging-for-gravity-forms' ),
+					'error'  => esc_html__( 'Not saved — check connection', 'entry-judging-for-gravity-forms' ),
+				),
+			)
+		);
 	}
 
 	// ── Entry card ──────────────────────────────────────────────────────────────
@@ -410,8 +397,6 @@ class EJGF_Judging {
 			$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
 			$this->render_entry( $form, $entry, $current_score );
 		}
-
-		$this->print_autosave_script();
 
 		echo '</div>';
 	}
