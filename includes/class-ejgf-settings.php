@@ -23,6 +23,7 @@ class EJGF_Settings {
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save_settings' ) );
 		add_action( 'wp_ajax_ejgf_form_fields', array( $this, 'ajax_form_fields' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_fields_script' ) );
 	}
 
 	// ── Save handler ──────────────────────────────────────────────────────────
@@ -119,6 +120,38 @@ class EJGF_Settings {
 
 	private function card_close(): void {
 		echo '</div>';
+	}
+
+	/**
+	 * Enqueue the live field-loading script on the Settings page only.
+	 *
+	 * The behavior itself lives in assets/js/settings-fields.js; the nonce and
+	 * translated strings are passed in via wp_localize_script() instead of an
+	 * inline <script> block.
+	 */
+	public function enqueue_fields_script(): void {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only screen check to decide whether to enqueue this page's script; no data is processed.
+		if ( EJGF_MENU_SLUG . '-settings' !== $page ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'ejgf-settings-fields',
+			EJGF_PLUGIN_URL . 'assets/js/settings-fields.js',
+			array(),
+			EJGF_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'ejgf-settings-fields',
+			'EJGF_SettingsFields',
+			array(
+				'nonce'       => wp_create_nonce( 'ejgf_settings_fields' ),
+				'loadingText' => esc_html__( 'Loading fields…', 'entry-judging-for-gravity-forms' ),
+				'errorText'   => esc_html__( 'Could not load fields.', 'entry-judging-for-gravity-forms' ),
+			)
+		);
 	}
 
 	public function render_settings_page(): void {
