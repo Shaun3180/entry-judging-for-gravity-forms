@@ -23,6 +23,7 @@ class EJGF_Settings {
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save_settings' ) );
 		add_action( 'wp_ajax_ejgf_form_fields', array( $this, 'ajax_form_fields' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_fields_script' ) );
 	}
 
 	// ── Save handler ──────────────────────────────────────────────────────────
@@ -115,6 +116,38 @@ class EJGF_Settings {
 
 	private function card_close(): void {
 		echo '</div>';
+	}
+
+	/**
+	 * Enqueue the live field-loading script on the Settings page only.
+	 *
+	 * The behavior itself lives in assets/js/settings-fields.js; the nonce and
+	 * translated strings are passed in via wp_localize_script() instead of an
+	 * inline <script> block.
+	 */
+	public function enqueue_fields_script(): void {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only screen check to decide whether to enqueue this page's script; no data is processed.
+		if ( EJGF_MENU_SLUG . '-settings' !== $page ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'ejgf-settings-fields',
+			EJGF_PLUGIN_URL . 'assets/js/settings-fields.js',
+			array(),
+			EJGF_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'ejgf-settings-fields',
+			'EJGF_SettingsFields',
+			array(
+				'nonce'       => wp_create_nonce( 'ejgf_settings_fields' ),
+				'loadingText' => esc_html__( 'Loading fields…', 'entry-judging-for-gravity-forms' ),
+				'errorText'   => esc_html__( 'Could not load fields.', 'entry-judging-for-gravity-forms' ),
+			)
+		);
 	}
 
 	public function render_settings_page(): void {
@@ -217,42 +250,6 @@ class EJGF_Settings {
 		echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 			esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 		echo '</form>';
-
-		// Live field loading when the form picker changes.
-		$loading_txt = esc_html__( 'Loading fields…', 'entry-judging-for-gravity-forms' );
-		$error_txt   = esc_html__( 'Could not load fields.', 'entry-judging-for-gravity-forms' );
-		?>
-		<script>
-		( function () {
-			var sel  = document.getElementById( 'ejgf_form_id' );
-			var wrap = document.getElementById( 'ejgf-fields-wrap' );
-			if ( ! sel || ! wrap ) {
-				return;
-			}
-			var nonce = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_settings_fields' ) ); ?>;
-			sel.addEventListener( 'change', function () {
-				var fid = sel.value;
-				if ( ! fid || '0' === fid ) {
-					wrap.innerHTML = '<p class="description">' + wrap.getAttribute( 'data-empty' ) + '</p>';
-					return;
-				}
-				wrap.innerHTML = '<p class="description"><span class="spinner is-active" style="float:none;margin:0 6px 0 0;"></span>' + <?php echo wp_json_encode( $loading_txt ); ?> + '</p>';
-				var body = new URLSearchParams();
-				body.append( 'action', 'ejgf_form_fields' );
-				body.append( 'nonce', nonce );
-				body.append( 'form_id', fid );
-				fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
-					.then( function ( r ) { return r.json(); } )
-					.then( function ( res ) {
-						wrap.innerHTML = ( res && res.success ) ? res.data.html : '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
-					} )
-					.catch( function () {
-						wrap.innerHTML = '<p class="description">' + <?php echo wp_json_encode( $error_txt ); ?> + '</p>';
-					} );
-			} );
-		} )();
-		</script>
-		<?php
 		echo '</div>';
 	}
 

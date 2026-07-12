@@ -22,6 +22,7 @@ class EJGF_Judging {
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save' ) );
 		add_action( 'wp_ajax_ejgf_autosave_score', array( $this, 'ajax_autosave_score' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_autosave_script' ) );
 	}
 
 	// ── Score save (Post/Redirect/Get so a refresh won't resubmit) ──────────────
@@ -99,47 +100,36 @@ class EJGF_Judging {
 	}
 
 	/**
-	 * Print the autosave script on the Judging page (also used by add-ons via the
-	 * ejgf_autosave_config filter so they can reuse the same nonce/strings).
+	 * Enqueue the autosave script on the Judging page only.
+	 *
+	 * The behavior itself lives in assets/js/judging-autosave.js; the nonce
+	 * and translated status strings are passed in via wp_localize_script()
+	 * instead of an inline <script> block.
 	 */
-	public function print_autosave_script(): void {
-		?>
-		<script>
-		( function () {
-			var ajaxUrl = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
-			var nonce   = <?php echo wp_json_encode( wp_create_nonce( 'ejgf_autosave' ) ); ?>;
-			var t = {
-				saving: <?php echo wp_json_encode( esc_html__( 'Saving…', 'entry-judging-for-gravity-forms' ) ); ?>,
-				saved:  <?php echo wp_json_encode( esc_html__( 'Saved', 'entry-judging-for-gravity-forms' ) ); ?>,
-				error:  <?php echo wp_json_encode( esc_html__( 'Not saved — check connection', 'entry-judging-for-gravity-forms' ) ); ?>
-			};
-			function setStatus( el, msg, color ) {
-				if ( el ) { el.textContent = msg; el.style.color = color; }
-			}
-			document.querySelectorAll( 'input[name="ejgf_score"]' ).forEach( function ( inp ) {
-				var form    = inp.closest( 'form' );
-				if ( ! form ) { return; }
-				var hidden  = form.querySelector( 'input[name="ejgf_entry_id"]' );
-				var status  = form.querySelector( '.ejgf-autosave-status' );
-				var stat0   = form.querySelector( '.ejgf-scored-static' );
-				if ( ! hidden ) { return; }
-				inp.addEventListener( 'change', function () {
-					if ( stat0 ) { stat0.style.display = 'none'; }
-					setStatus( status, t.saving, '#646970' );
-					var body = new URLSearchParams();
-					body.append( 'action', 'ejgf_autosave_score' );
-					body.append( 'nonce', nonce );
-					body.append( 'entry_id', hidden.value );
-					body.append( 'score', inp.value );
-					fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
-						.then( function ( r ) { return r.json(); } )
-						.then( function ( res ) { setStatus( status, res && res.success ? ( '✓ ' + t.saved ) : t.error, res && res.success ? '#00a32a' : '#b32d2e' ); } )
-						.catch( function () { setStatus( status, t.error, '#b32d2e' ); } );
-				} );
-			} );
-		} )();
-		</script>
-		<?php
+	public function enqueue_autosave_script(): void {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only screen check to decide whether to enqueue this page's script; no data is processed.
+		if ( EJGF_MENU_SLUG !== $page ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'ejgf-judging-autosave',
+			EJGF_PLUGIN_URL . 'assets/js/judging-autosave.js',
+			array(),
+			EJGF_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'ejgf-judging-autosave',
+			'EJGF_Autosave',
+			array(
+				'nonce'  => wp_create_nonce( 'ejgf_autosave' ),
+				'saving' => esc_html__( 'Saving…', 'entry-judging-for-gravity-forms' ),
+				'saved'  => esc_html__( 'Saved', 'entry-judging-for-gravity-forms' ),
+				'error'  => esc_html__( 'Not saved — check connection', 'entry-judging-for-gravity-forms' ),
+			)
+		);
 	}
 
 	// ── Entry card ──────────────────────────────────────────────────────────────
@@ -315,8 +305,6 @@ class EJGF_Judging {
 			$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
 			$this->render_entry( $form, $entry, $current_score );
 		}
-
-		$this->print_autosave_script();
 
 		echo '</div>';
 	}

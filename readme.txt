@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -81,6 +81,9 @@ By default, only currently-assigned judges' scores count toward averages and ran
 4. Results: ranked entries with per-judge completion tracking and the reveal lock.
 
 == Changelog ==
+
+= 1.0.1 =
+* Move the Judging autosave script and the Settings live field-loader out of inline `<script>` blocks into properly registered/enqueued assets (`wp_enqueue_script()` + `wp_localize_script()`), per WordPress.org review feedback.
 
 = 1.0.0 =
 * Initial WordPress.org release.
