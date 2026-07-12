@@ -167,10 +167,118 @@ class EJGF_Judging {
 					body.append( 'score', inp.value );
 					fetch( ajaxUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() } )
 						.then( function ( r ) { return r.json(); } )
-						.then( function ( res ) { setStatus( status, res && res.success ? ( '✓ ' + t.saved ) : t.error, res && res.success ? '#00a32a' : '#b32d2e' ); } )
+						.then( function ( res ) {
+							var ok = !! ( res && res.success );
+							setStatus( status, ok ? ( '✓ ' + t.saved ) : t.error, ok ? '#00a32a' : '#b32d2e' );
+							if ( ok ) {
+								// Let the progress/filter script (see print_progress_script())
+								// update the count, bar, and this card's state live.
+								document.dispatchEvent( new CustomEvent( 'ejgf:scoreChanged', {
+									detail: { entryId: hidden.value, scored: ! ( res.data && res.data.cleared ) }
+								} ) );
+							}
+						} )
 						.catch( function () { setStatus( status, t.error, '#b32d2e' ); } );
 				} );
 			} );
+		} )();
+		</script>
+		<?php
+	}
+
+	/**
+	 * Print the script driving the progress bar, the "show unscored only"
+	 * filter, and "jump to next unscored" (markup from ejgf_judging_progress_html()).
+	 *
+	 * Reads/writes the ejgf-card--scored / ejgf-card--unscored classes that
+	 * render_entry() sets on each card, and listens for the ejgf:scoreChanged
+	 * event dispatched by the autosave script (and, for add-ons that render
+	 * their own scoring UI via the ejgf_score_ui action, whatever dispatches
+	 * that event on their behalf) so everything updates without a reload.
+	 *
+	 * @param int $total Total entries in the judged pool.
+	 */
+	public function print_progress_script( int $total ): void {
+		?>
+		<script>
+		( function () {
+			var total   = <?php echo (int) $total; ?>;
+			var strings = {
+				of:      <?php echo wp_json_encode( __( 'of', 'entry-judging-for-gravity-forms' ) ); ?>,
+				scored:  <?php echo wp_json_encode( __( 'scored', 'entry-judging-for-gravity-forms' ) ); ?>,
+				allDone: <?php echo wp_json_encode( __( 'All entries scored', 'entry-judging-for-gravity-forms' ) ); ?>
+			};
+
+			var cards   = Array.prototype.slice.call( document.querySelectorAll( '.ejgf-card' ) );
+			var countEl = document.getElementById( 'ejgf-progress-count' );
+			var barEl   = document.getElementById( 'ejgf-progress-bar-fill' );
+			var toggle  = document.getElementById( 'ejgf-toggle-unscored' );
+			var jumpBtn = document.getElementById( 'ejgf-jump-unscored' );
+
+			function scoredCount() {
+				return cards.filter( function ( c ) { return c.classList.contains( 'ejgf-card--scored' ); } ).length;
+			}
+
+			function updateProgress() {
+				var scored = scoredCount();
+				if ( countEl ) {
+					countEl.textContent = scored + ' ' + strings.of + ' ' + total + ' ' + strings.scored;
+				}
+				if ( barEl ) {
+					barEl.style.width = ( total ? Math.round( ( scored / total ) * 100 ) : 0 ) + '%';
+				}
+			}
+
+			function applyFilter() {
+				var hideScored = !! ( toggle && toggle.checked );
+				cards.forEach( function ( c ) {
+					c.style.display = ( hideScored && c.classList.contains( 'ejgf-card--scored' ) ) ? 'none' : '';
+				} );
+			}
+
+			document.addEventListener( 'ejgf:scoreChanged', function ( e ) {
+				var card = document.querySelector( '.ejgf-card[data-ejgf-entry-id="' + e.detail.entryId + '"]' );
+				if ( card ) {
+					card.classList.toggle( 'ejgf-card--scored', e.detail.scored );
+					card.classList.toggle( 'ejgf-card--unscored', ! e.detail.scored );
+				}
+				updateProgress();
+				applyFilter();
+			} );
+
+			if ( toggle ) {
+				// localStorage may be unavailable (private browsing, locked-down
+				// environments); the filter still works for the session either way.
+				try {
+					toggle.checked = ( window.localStorage.getItem( 'ejgf_hide_scored' ) === '1' );
+				} catch ( err ) {}
+				applyFilter();
+				toggle.addEventListener( 'change', function () {
+					try {
+						window.localStorage.setItem( 'ejgf_hide_scored', toggle.checked ? '1' : '0' );
+					} catch ( err ) {}
+					applyFilter();
+				} );
+			}
+
+			if ( jumpBtn ) {
+				jumpBtn.addEventListener( 'click', function () {
+					var next = cards.filter( function ( c ) {
+						return c.style.display !== 'none' && c.classList.contains( 'ejgf-card--unscored' );
+					} )[ 0 ];
+					if ( ! next ) {
+						var original = jumpBtn.textContent;
+						jumpBtn.textContent = strings.allDone;
+						setTimeout( function () { jumpBtn.textContent = original; }, 1800 );
+						return;
+					}
+					next.scrollIntoView( { behavior: 'smooth', block: 'center' } );
+					var input = next.querySelector( 'input[name="ejgf_score"]' );
+					if ( input ) { input.focus(); }
+				} );
+			}
+
+			updateProgress();
 		} )();
 		</script>
 		<?php
@@ -182,11 +290,13 @@ class EJGF_Judging {
 	 * Render a single entry: blind view + score input.
 	 */
 	public function render_entry( $form, $entry, $current_score ): void {
-		$visible = array_map( 'strval', ejgf_visible_field_ids( $form ) );
-		$min     = ejgf_get_score_min();
-		$max     = ejgf_get_score_max();
+		$visible    = array_map( 'strval', ejgf_visible_field_ids( $form ) );
+		$min        = ejgf_get_score_min();
+		$max        = ejgf_get_score_max();
+		$is_scored  = ( '' !== $current_score );
+		$card_class = 'ejgf-card ' . ( $is_scored ? 'ejgf-card--scored' : 'ejgf-card--unscored' );
 		?>
-		<div class="ejgf-card" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
+		<div class="<?php echo esc_attr( $card_class ); ?>" data-ejgf-entry-id="<?php echo esc_attr( $entry['id'] ); ?>" style="border:1px solid #c3c4c7;border-radius:6px;padding:16px 20px;margin:0 0 18px;background:#fff;max-width:780px;">
 			<div style="color:#646970;font-size:12px;margin-bottom:10px;">
 				<?php /* translators: %d: entry ID. */ echo esc_html( sprintf( __( 'Entry #%d', 'entry-judging-for-gravity-forms' ), $entry['id'] ) ); ?>
 			</div>
@@ -405,13 +515,30 @@ class EJGF_Judging {
 		$user_id  = get_current_user_id();
 		$meta_key = EJGF_META_PREFIX . $user_id;
 
+		// Look up each entry's current score once, so the progress count above
+		// the list and the card render below it agree and don't double-query.
+		$current_scores = array();
 		foreach ( $entries as $entry ) {
-			$stored        = gform_get_meta( $entry['id'], $meta_key );
-			$current_score = ( false === $stored || null === $stored ) ? '' : (string) $stored;
-			$this->render_entry( $form, $entry, $current_score );
+			$stored                         = gform_get_meta( $entry['id'], $meta_key );
+			$current_scores[ $entry['id'] ] = ( false === $stored || null === $stored ) ? '' : (string) $stored;
+		}
+		$scored_count = count(
+			array_filter(
+				$current_scores,
+				static function ( $score ) {
+					return '' !== $score;
+				}
+			)
+		);
+
+		echo ejgf_judging_progress_html( $scored_count, count( $entries ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built entirely from esc_html()/esc_attr() internally.
+
+		foreach ( $entries as $entry ) {
+			$this->render_entry( $form, $entry, $current_scores[ $entry['id'] ] );
 		}
 
 		$this->print_autosave_script();
+		$this->print_progress_script( count( $entries ) );
 
 		echo '</div>';
 	}
