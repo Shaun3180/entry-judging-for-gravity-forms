@@ -23,6 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *   score_max      int      top of the score scale
  *   visible_fields string[] field IDs judges may see (empty = auto default:
  *                           every input field except Name/Email types)
+ *   entries_closed_at int   GMT timestamp the entry pool was frozen at, or 0
+ *                           if entries are still open (see ejgf_get_all_entries())
  * ---------------------------------------------------------------------- */
 function ejgf_default_settings() {
 	return array(
@@ -35,6 +37,11 @@ function ejgf_default_settings() {
 		// averages, results and export. When true, scores left by unassigned
 		// users or administrators are counted too.
 		'include_unassigned' => false,
+		// 0 = entries stay open (new submissions are picked up automatically).
+		// Non-zero = a GMT timestamp; entries submitted after it are excluded
+		// from judging/completion/results so a late submission can't silently
+		// re-lock a finished round. Set via EJGF_Judging::maybe_toggle_close_entries().
+		'entries_closed_at' => 0,
 	);
 }
 
@@ -56,6 +63,38 @@ function ejgf_get_form_id() {
 	 * @param int $form_id The configured form ID.
 	 */
 	return (int) apply_filters( 'ejgf_active_form_id', (int) ejgf_get_settings()['form_id'] );
+}
+
+/**
+ * GMT timestamp the entry pool was frozen at, or 0 if entries are open.
+ *
+ * @return int
+ */
+function ejgf_entries_closed_at() {
+	return (int) ejgf_get_settings()['entries_closed_at'];
+}
+
+/**
+ * How many entries have arrived after the close-entries cutoff (0 if entries
+ * are open, or there's no form/Gravity Forms). Used to tell an admin how many
+ * late submissions are currently sitting outside the judged set.
+ *
+ * @param int $form_id Form ID.
+ * @return int
+ */
+function ejgf_late_entry_count( $form_id ) {
+	$closed_at = ejgf_entries_closed_at();
+	if ( ! $closed_at || ! $form_id || ! class_exists( 'GFAPI' ) ) {
+		return 0;
+	}
+	$count = GFAPI::count_entries(
+		$form_id,
+		array(
+			'status'     => 'active',
+			'start_date' => gmdate( 'Y-m-d H:i:s', $closed_at + 1 ),
+		)
+	);
+	return is_wp_error( $count ) ? 0 : (int) $count;
 }
 
 function ejgf_get_score_min() {
@@ -267,6 +306,13 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	 * Entries are restricted to active status (trashed and spam entries are
 	 * excluded) unless the caller explicitly overrides 'status' in $search.
 	 *
+	 * Once an admin closes entries for judging (ejgf_entries_closed_at()), the
+	 * pool is additionally capped to entries created at or before that moment,
+	 * unless the caller explicitly passes its own 'end_date'. This is what
+	 * keeps the judged set stable: without it, a submission that arrives after
+	 * a panel finishes scoring would flip every judge back to "incomplete" and
+	 * silently re-lock Results.
+	 *
 	 * @param int   $form_id Form ID.
 	 * @param array $search  Optional GFAPI search criteria.
 	 * @return array Entries (empty array on error or none found).
@@ -274,6 +320,13 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 	function ejgf_get_all_entries( $form_id, $search = array() ) {
 		if ( ! isset( $search['status'] ) ) {
 			$search['status'] = 'active';
+		}
+
+		if ( ! isset( $search['end_date'] ) ) {
+			$closed_at = ejgf_entries_closed_at();
+			if ( $closed_at ) {
+				$search['end_date'] = gmdate( 'Y-m-d H:i:s', $closed_at );
+			}
 		}
 
 		$all       = array();

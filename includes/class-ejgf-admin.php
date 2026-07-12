@@ -96,7 +96,8 @@ class EJGF_Admin {
 					. '<li>' . esc_html__( 'Administrators designate judges on the Judges screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
 					. '<li>' . esc_html__( 'Judges score every entry on this screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
 					. '<li>' . esc_html__( 'Results stay hidden until all judges finish, then rankings appear on the Results screen.', 'entry-judging-for-gravity-forms' ) . '</li>'
-					. '</ol>',
+					. '</ol>'
+					. '<p>' . esc_html__( 'Once judging is under way, use "Close entries for judging" at the top of this screen to freeze the entry pool — otherwise a late submission counts against every judge and can silently re-lock Results.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
 	}
@@ -120,7 +121,8 @@ class EJGF_Admin {
 				'title'   => __( 'Results & the reveal lock', 'entry-judging-for-gravity-forms' ),
 				'content' =>
 					'<p>' . esc_html__( 'Entries are ranked by their average score. Results stay hidden until every assigned judge has scored every entry, which keeps judging fair.', 'entry-judging-for-gravity-forms' ) . '</p>'
-					. '<p>' . esc_html__( 'If a judge cannot finish, use "Reveal results now" to override the lock. You can re-lock at any time.', 'entry-judging-for-gravity-forms' ) . '</p>',
+					. '<p>' . esc_html__( 'If a judge cannot finish, use "Reveal results now" to override the lock. You can re-lock at any time.', 'entry-judging-for-gravity-forms' ) . '</p>'
+					. '<p>' . esc_html__( 'If new entries keep re-locking a finished round, close entries for judging on the Judging screen so late submissions are excluded.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
 	}

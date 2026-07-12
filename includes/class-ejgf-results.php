@@ -87,6 +87,18 @@ class EJGF_Results {
 			esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 			'</p>';
 
+		$closed_at = ejgf_entries_closed_at();
+		if ( $closed_at ) {
+			$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $closed_at );
+			echo '<p style="color:#646970;font-size:12px;">' . esc_html(
+				sprintf(
+					/* translators: %s: date/time entries were closed. */
+					__( 'Entries closed as of %s — judging a fixed set. Manage this on the Judging screen.', 'entry-judging-for-gravity-forms' ),
+					$when
+				)
+			) . '</p>';
+		}
+
 		if ( 0 === $total_entries ) {
 			echo '<p>' . esc_html__( 'No entries yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';
 			return;
