@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,7 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 * **Ranked results** — entries are ranked by average score, with a per-judge score breakdown, and a completion tracker showing which judges are done.
 * **Admin override** — force-reveal results early (and re-lock them) when a judge cannot finish.
 * **Close entries for judging** — freeze the entry pool once judging is under way, so a late submission can't silently re-lock a finished round.
+* **Progress at a glance** — a live "X of Y scored" indicator and progress bar, a "Show unscored only" filter, and a "Jump to next unscored" button make large entry pools fast to work through.
 
 = Requires Gravity Forms =
 
@@ -83,6 +84,12 @@ By default, only currently-assigned judges' scores count toward averages and ran
 
 == Changelog ==
 
+= 1.2.0 =
+* Add a live "X of Y scored" progress indicator and bar to the Judging screen.
+* Add a "Show unscored only" filter (remembered per browser) so a judge can hide entries they've already scored.
+* Add a "Jump to next unscored" button that scrolls straight to the next entry that still needs a score and focuses its score field.
+* Entry cards now update their scored state instantly on autosave, without a page reload.
+
 = 1.1.0 =
 * Add "Close entries for judging" on the Judging screen: freezes the entry pool as of the moment you close it, so submissions that arrive afterward are excluded from judging, completion counts and Results instead of silently re-locking a finished round. Reopen at any time; closing resets automatically when you switch to a different form.
 
@@ -94,6 +101,9 @@ By default, only currently-assigned judges' scores count toward averages and ran
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Adds a progress indicator, an unscored-only filter, and a jump-to-next-unscored button to the Judging screen. No settings changes required. Safe to update.
 
 = 1.1.0 =
 Adds "Close entries for judging" so late submissions can't silently re-lock a finished round. No action required to upgrade.
