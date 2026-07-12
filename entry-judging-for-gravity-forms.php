@@ -26,6 +26,7 @@ define( 'EJGF_MENU_SLUG', 'entry-judging' );
 define( 'EJGF_OPTION', 'ejgf_settings' );
 define( 'EJGF_PLUGIN_FILE', __FILE__ );
 define( 'EJGF_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'EJGF_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
 // Translations are loaded automatically by WordPress.org for hosted plugins
 // (since WP 4.6), so no manual textdomain loading is needed here.

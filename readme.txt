@@ -85,19 +85,8 @@ By default, only currently-assigned judges' scores count toward averages and ran
 
 == Changelog ==
 
-= 1.3.0 =
-* Add an optional "One entry at a time" card-stack view to the Judging screen: a single entry is shown at once with Prev/Next buttons and a position indicator, instead of the full scrolling list.
-* Add keyboard shortcuts for stack view: left/right arrows (or N/P) to move between entries, Enter to jump into the score field and, from the score field, to save and advance, and U to toggle "Show unscored only".
-* The view choice is remembered per browser, the same way "Show unscored only" already is, and has no effect on scoring, saved data, or Results.
-
-= 1.2.0 =
-* Add a live "X of Y scored" progress indicator and bar to the Judging screen.
-* Add a "Show unscored only" filter (remembered per browser) so a judge can hide entries they've already scored.
-* Add a "Jump to next unscored" button that scrolls straight to the next entry that still needs a score and focuses its score field.
-* Entry cards now update their scored state instantly on autosave, without a page reload.
-
-= 1.1.0 =
-* Add "Close entries for judging" on the Judging screen: freezes the entry pool as of the moment you close it, so submissions that arrive afterward are excluded from judging, completion counts and Results instead of silently re-locking a finished round. Reopen at any time; closing resets automatically when you switch to a different form.
+= 1.0.1 =
+* Move the Judging autosave script and the Settings live field-loader out of inline `<script>` blocks into properly registered/enqueued assets (`wp_enqueue_script()` + `wp_localize_script()`), per WordPress.org review feedback.
 
 = 1.0.0 =
 * Initial WordPress.org release.
