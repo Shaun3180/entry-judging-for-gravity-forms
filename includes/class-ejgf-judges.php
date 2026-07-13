@@ -50,6 +50,15 @@ class EJGF_Judges {
 			}
 		}
 
+		/**
+		 * Fires after the judges roster is saved, with the full list of now-assigned
+		 * judge user IDs. Add-ons can use this to react to newly-added judges (the
+		 * nonce and capability check have already passed).
+		 *
+		 * @param int[] $checked User IDs now checked as judges.
+		 */
+		do_action( 'ejgf_judges_saved', $checked );
+
 		wp_safe_redirect(
 			add_query_arg(
 				array( 'page' => EJGF_MENU_SLUG . '-judges', 'judges_saved' => '1' ),
@@ -126,6 +135,14 @@ class EJGF_Judges {
 		}
 
 		echo '</tbody></table>';
+
+		/**
+		 * Fires inside the judges form, after the roster table and before the
+		 * submit button. Add-ons can render their own fields here — they'll be
+		 * submitted (and available in $_POST) alongside the judges checkboxes.
+		 */
+		do_action( 'ejgf_judges_form_extra' );
+
 		echo '<p style="margin-top:14px;"><button type="submit" name="ejgf_save_judges" value="1" class="button button-primary">' .
 			esc_html__( 'Save judges', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 		echo '</form>';
