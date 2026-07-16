@@ -823,6 +823,248 @@ function ejgf_judge_scored_counts( $form_id, $entry_ids ) {
 }
 
 /* -------------------------------------------------------------------------
+ * Ranking / Archive
+ *
+ * ejgf_build_ranked_results() is the single ranking implementation shared by
+ * the Results screen (live) and the Archive snapshot taken on reset — so a
+ * rank saved to Archive always matches what Results showed at that moment.
+ *
+ * Archives are stored as a single option: a list of lightweight snapshots
+ * (rank, entry ID, average, judges-scored count, recusal count). No
+ * individual judge scores and no entry field data are kept — see the Archive
+ * screen's help tab.
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Rank a form's entries by average score.
+ *
+ * Standard competition ranking: tied averages share a rank, and the next
+ * distinct rank skips ahead accordingly (e.g. 1, 2, 2, 4). Entries with no
+ * counted scores yet sort last with a null rank.
+ *
+ * @param int   $form_id Form ID.
+ * @param array $entries Entries as returned by ejgf_get_all_entries().
+ * @return array<int,array{entry_id:int,scores:int[],count:int,abstain_count:int,avg:float|null,rank:int|null}>
+ *               Rows sorted best-to-worst.
+ */
+function ejgf_build_ranked_results( $form_id, $entries ) {
+	$scores_by_entry = ejgf_get_entry_scores( $form_id );
+	$abstain_counts  = ejgf_get_entry_abstain_counts( $form_id );
+
+	$rows = array();
+	foreach ( $entries as $entry ) {
+		$entry_id = (int) $entry['id'];
+		$scores   = isset( $scores_by_entry[ $entry_id ] ) ? $scores_by_entry[ $entry_id ] : array();
+		$count    = count( $scores );
+
+		$rows[] = array(
+			'entry_id'      => $entry_id,
+			'scores'        => $scores,
+			'count'         => $count,
+			'abstain_count' => isset( $abstain_counts[ $entry_id ] ) ? $abstain_counts[ $entry_id ] : 0,
+			'avg'           => $count ? array_sum( $scores ) / $count : null,
+			'rank'          => null,
+		);
+	}
+
+	// Highest average first; unscored entries last; entry ID breaks ties so
+	// the order is stable across reloads.
+	usort(
+		$rows,
+		static function ( $a, $b ) {
+			if ( null === $a['avg'] && null === $b['avg'] ) {
+				return $a['entry_id'] <=> $b['entry_id'];
+			}
+			if ( null === $a['avg'] ) {
+				return 1;
+			}
+			if ( null === $b['avg'] ) {
+				return -1;
+			}
+			if ( $a['avg'] === $b['avg'] ) {
+				return $a['entry_id'] <=> $b['entry_id'];
+			}
+			return ( $a['avg'] < $b['avg'] ) ? 1 : -1;
+		}
+	);
+
+	$rank     = 0;
+	$position = 0;
+	$prev_avg = null;
+	foreach ( $rows as &$row ) {
+		++$position;
+		if ( null === $row['avg'] ) {
+			continue; // Leave rank null for unscored entries.
+		}
+		if ( null === $prev_avg || $row['avg'] !== $prev_avg ) {
+			$rank = $position;
+		}
+		$row['rank'] = $rank;
+		$prev_avg    = $row['avg'];
+	}
+	unset( $row );
+
+	return $rows;
+}
+
+/**
+ * All saved Archive snapshots, newest first.
+ *
+ * @return array<int,array{id:string,form_id:int,form_title:string,archived_at:int,score_min:int,score_max:int,judge_count:int,rows:array}>
+ */
+function ejgf_get_archives() {
+	$archives = get_option( EJGF_ARCHIVE_OPTION, array() );
+	return is_array( $archives ) ? $archives : array();
+}
+
+/**
+ * A single Archive snapshot by ID.
+ *
+ * @param string $archive_id Snapshot ID.
+ * @return array|null
+ */
+function ejgf_get_archive( $archive_id ) {
+	foreach ( ejgf_get_archives() as $archive ) {
+		if ( isset( $archive['id'] ) && $archive['id'] === $archive_id ) {
+			return $archive;
+		}
+	}
+	return null;
+}
+
+/**
+ * Prepend a snapshot to the stored Archive list.
+ *
+ * @param array $archive Snapshot, as built by ejgf_reset_for_new_contest().
+ */
+function ejgf_save_archive( array $archive ) {
+	$archives = ejgf_get_archives();
+	array_unshift( $archives, $archive );
+	update_option( EJGF_ARCHIVE_OPTION, $archives, false );
+}
+
+/**
+ * Delete a single Archive snapshot.
+ *
+ * @param string $archive_id Snapshot ID.
+ */
+function ejgf_delete_archive( $archive_id ) {
+	$archives = array_values(
+		array_filter(
+			ejgf_get_archives(),
+			static function ( $archive ) use ( $archive_id ) {
+				return ! isset( $archive['id'] ) || $archive['id'] !== $archive_id;
+			}
+		)
+	);
+	update_option( EJGF_ARCHIVE_OPTION, $archives, false );
+}
+
+/**
+ * Delete every stored score (and abstain marker) for a form, across every
+ * judge. Used only by ejgf_reset_for_new_contest() — judge assignments and
+ * entries themselves are never touched here.
+ *
+ * @param int $form_id Form ID.
+ * @return int Number of meta rows deleted.
+ */
+function ejgf_clear_scores( $form_id ) {
+	global $wpdb;
+	$form_id = (int) $form_id;
+	if ( ! $form_id ) {
+		return 0;
+	}
+
+	$table = method_exists( 'GFFormsModel', 'get_entry_meta_table_name' )
+		? GFFormsModel::get_entry_meta_table_name()
+		: $wpdb->prefix . 'gf_entry_meta';
+
+	$like = $wpdb->esc_like( EJGF_META_PREFIX ) . '%';
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- clearing every judge's scores on an explicit admin "reset for a new contest" action; table name comes from the GF API, same pattern as the reads in ejgf_get_entry_scores().
+	$deleted = $wpdb->query(
+		$wpdb->prepare(
+			"DELETE FROM {$table} WHERE form_id = %d AND meta_key LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from GF API, values are prepared.
+			$form_id,
+			$like
+		)
+	);
+
+	return false === $deleted ? 0 : (int) $deleted;
+}
+
+/**
+ * Reset a form for a new round: snapshot the current final rankings to the
+ * Archive, then clear every judge's scores so the form is ready to reuse.
+ *
+ * Judge assignments are left in place (the same panel often judges again),
+ * and entries themselves are never touched. The manual reveal override and
+ * the closed-entries cutoff are cleared too, so the new round starts open
+ * and locked — the same reset a form switch already does in
+ * EJGF_Settings::maybe_save_settings().
+ *
+ * @param int $form_id Form ID.
+ * @return string|WP_Error New archive snapshot's ID, or a WP_Error if there
+ *                         was nothing to reset.
+ */
+function ejgf_reset_for_new_contest( $form_id ) {
+	$form_id = (int) $form_id;
+	if ( ! $form_id || ! class_exists( 'GFAPI' ) ) {
+		return new WP_Error( 'ejgf_no_form', __( 'No form is selected.', 'entry-judging-for-gravity-forms' ) );
+	}
+
+	$form = GFAPI::get_form( $form_id );
+	if ( empty( $form ) ) {
+		return new WP_Error( 'ejgf_form_not_found', __( 'The selected form could not be loaded.', 'entry-judging-for-gravity-forms' ) );
+	}
+
+	$entries = ejgf_get_all_entries( $form_id );
+	$rows    = ejgf_build_ranked_results( $form_id, $entries );
+
+	// Strip individual judge scores before storing — the snapshot keeps only
+	// enough to look up who placed where in a past round.
+	$snapshot_rows = array();
+	foreach ( $rows as $row ) {
+		$snapshot_rows[] = array(
+			'rank'          => $row['rank'],
+			'entry_id'      => $row['entry_id'],
+			'avg'           => $row['avg'],
+			'count'         => $row['count'],
+			'abstain_count' => $row['abstain_count'],
+		);
+	}
+
+	$archive = array(
+		'id'          => wp_generate_uuid4(),
+		'form_id'     => $form_id,
+		'form_title'  => $form['title'],
+		'archived_at' => time(),
+		'score_min'   => ejgf_get_score_min(),
+		'score_max'   => ejgf_get_score_max(),
+		'judge_count' => count( ejgf_get_assigned_judges() ),
+		'rows'        => $snapshot_rows,
+	);
+
+	ejgf_save_archive( $archive );
+	ejgf_clear_scores( $form_id );
+
+	$settings                      = ejgf_get_settings();
+	$settings['force_reveal']      = false;
+	$settings['entries_closed_at'] = 0;
+	update_option( EJGF_OPTION, $settings );
+
+	/**
+	 * Fires after a contest has been reset for reuse: the snapshot is saved,
+	 * scores are cleared, and judges are left assigned.
+	 *
+	 * @param int    $form_id    The form that was reset.
+	 * @param string $archive_id The new snapshot's ID.
+	 */
+	do_action( 'ejgf_contest_reset', $form_id, $archive['id'] );
+
+	return $archive['id'];
+}
+
+/* -------------------------------------------------------------------------
  * Activation / uninstall / dependency
  *
  * Kept as simple global callbacks: register_activation_hook() and

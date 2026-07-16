@@ -99,7 +99,7 @@ class EJGF_Judges {
 		echo '<form method="post">';
 		wp_nonce_field( 'ejgf_judges', 'ejgf_judges_nonce' );
 
-		echo '<table class="widefat striped" style="max-width:780px;margin-top:12px;">';
+		echo '<table class="widefat striped" style="max-width:780px;margin:12px 0 18px;">';
 		echo '<thead><tr>';
 		echo '<td style="width:40px;"></td>';
 		echo '<th>' . esc_html__( 'User', 'entry-judging-for-gravity-forms' ) . '</th>';

@@ -22,6 +22,9 @@ class EJGF_Admin {
 	/** @var string Hook suffix of the Settings sub-page, set in admin_menu(). */
 	private $hook_settings = '';
 
+	/** @var string Hook suffix of the Archive sub-page, set in admin_menu(). */
+	private $hook_archive = '';
+
 	public function __construct() {
 		$this->register_hooks();
 	}
@@ -62,6 +65,15 @@ class EJGF_Admin {
 			array( ejgf()->results, 'render_results_page' )
 		);
 
+		$hook_archive = add_submenu_page(
+			EJGF_MENU_SLUG,
+			__( 'Archive', 'entry-judging-for-gravity-forms' ),
+			__( 'Archive', 'entry-judging-for-gravity-forms' ),
+			'manage_options',
+			EJGF_MENU_SLUG . '-archive',
+			array( ejgf()->archive, 'render_archive_page' )
+		);
+
 		$hook_settings = add_submenu_page(
 			EJGF_MENU_SLUG,
 			__( 'Settings', 'entry-judging-for-gravity-forms' ),
@@ -74,9 +86,11 @@ class EJGF_Admin {
 		add_action( 'load-' . $hook_judging, array( $this, 'help_judging' ) );
 		add_action( 'load-' . $hook_judges, array( $this, 'help_judges' ) );
 		add_action( 'load-' . $hook_results, array( $this, 'help_results' ) );
+		add_action( 'load-' . $hook_archive, array( $this, 'help_archive' ) );
 		add_action( 'load-' . $hook_settings, array( $this, 'help_settings' ) );
 
 		$this->hook_judging  = $hook_judging;
+		$this->hook_archive  = $hook_archive;
 		$this->hook_settings = $hook_settings;
 	}
 
@@ -103,6 +117,22 @@ class EJGF_Admin {
 			wp_enqueue_script(
 				'ejgf-judging',
 				EJGF_PLUGIN_URL . 'assets/js/judging.js',
+				array(),
+				EJGF_VERSION,
+				true
+			);
+		}
+
+		if ( $hook_suffix === $this->hook_archive ) {
+			wp_enqueue_style(
+				'ejgf-admin',
+				EJGF_PLUGIN_URL . 'assets/css/admin.css',
+				array(),
+				EJGF_VERSION
+			);
+			wp_enqueue_script(
+				'ejgf-admin',
+				EJGF_PLUGIN_URL . 'assets/js/admin.js',
 				array(),
 				EJGF_VERSION,
 				true
@@ -205,6 +235,18 @@ class EJGF_Admin {
 		);
 	}
 
+	public function help_archive(): void {
+		$this->help_add(
+			array(
+				'id'      => 'ejgf_help_archive',
+				'title'   => __( 'Archived rounds', 'entry-judging-for-gravity-forms' ),
+				'content' =>
+					'<p>' . esc_html__( 'Each time you use "Reset for a new contest" on the Settings screen, the current final rankings (rank, entry, average, judges scored) are saved here before scores are cleared.', 'entry-judging-for-gravity-forms' ) . '</p>'
+					. '<p>' . esc_html__( 'Snapshots do not include individual judge scores or entry field data — just enough to look up who placed where in a past round.', 'entry-judging-for-gravity-forms' ) . '</p>',
+			)
+		);
+	}
+
 	public function help_settings(): void {
 		$this->help_add(
 			array(
@@ -212,7 +254,8 @@ class EJGF_Admin {
 				'title'   => __( 'Settings', 'entry-judging-for-gravity-forms' ),
 				'content' =>
 					'<p>' . esc_html__( 'Choose the form to judge, set the score scale, and pick which fields judges can see. Name, Email, Phone, Address, and Website fields are hidden by default to keep judging blind.', 'entry-judging-for-gravity-forms' ) . '</p>'
-					. '<p>' . esc_html__( 'After changing the form, review the field selection below it and save.', 'entry-judging-for-gravity-forms' ) . '</p>',
+					. '<p>' . esc_html__( 'After changing the form, review the field selection below it and save.', 'entry-judging-for-gravity-forms' ) . '</p>'
+					. '<p>' . esc_html__( 'Judging the same form again next round? "Reset for a new contest" at the bottom of this screen saves the current rankings to the Archive screen, then clears every judge\'s scores so the form is ready to reuse.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
 	}

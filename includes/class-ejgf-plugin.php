@@ -31,6 +31,9 @@ class EJGF_Plugin {
 	/** @var EJGF_Judging */
 	public EJGF_Judging $judging;
 
+	/** @var EJGF_Archive */
+	public EJGF_Archive $archive;
+
 	public function __construct() {
 		// Feature classes register their own hooks in their constructors. Order is
 		// not significant: admin_menu (which references the render callbacks below)
@@ -39,6 +42,7 @@ class EJGF_Plugin {
 		$this->judges   = new EJGF_Judges();
 		$this->results  = new EJGF_Results();
 		$this->judging  = new EJGF_Judging();
+		$this->archive  = new EJGF_Archive();
 		$this->admin    = new EJGF_Admin();
 
 		// Dependency guard for Gravity Forms (kept as a simple global callback).

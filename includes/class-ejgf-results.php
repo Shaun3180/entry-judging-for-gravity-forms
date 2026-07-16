@@ -87,6 +87,13 @@ class EJGF_Results {
 			esc_html( sprintf( __( 'Results for: %s', 'entry-judging-for-gravity-forms' ), $form['title'] ) ) .
 			'</p>';
 
+		if ( ejgf_get_archives() ) {
+			$archive_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-archive' );
+			echo '<p style="color:#646970;font-size:12px;"><a href="' . esc_url( $archive_url ) . '">' .
+				esc_html__( 'View archived rounds from past contests', 'entry-judging-for-gravity-forms' ) .
+				' &rarr;</a></p>';
+		}
+
 		$closed_at = ejgf_entries_closed_at();
 		if ( $closed_at ) {
 			$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $closed_at );
@@ -202,41 +209,9 @@ class EJGF_Results {
 				'</p></div>';
 		}
 
-		$scores_by_entry   = ejgf_get_entry_scores( $form_id );
-		$abstains_by_entry = ejgf_get_entry_abstain_counts( $form_id );
-
-		$rows = array();
-		foreach ( $entries as $entry ) {
-			$eid    = (int) $entry['id'];
-			$scores = isset( $scores_by_entry[ $eid ] ) ? $scores_by_entry[ $eid ] : array();
-			$count  = count( $scores );
-			$rows[] = array(
-				'entry_id'      => $eid,
-				'count'         => $count,
-				'avg'           => $count ? array_sum( $scores ) / $count : null,
-				'scores'        => $scores,
-				'abstain_count' => isset( $abstains_by_entry[ $eid ] ) ? $abstains_by_entry[ $eid ] : 0,
-			);
-		}
-
-		// Scored entries first (highest average first), unscored at the bottom.
-		usort(
-			$rows,
-			function ( $a, $b ) {
-				$a_has = ( null !== $a['avg'] );
-				$b_has = ( null !== $b['avg'] );
-				if ( $a_has !== $b_has ) {
-					return $a_has ? -1 : 1;
-				}
-				if ( $a_has && $a['avg'] !== $b['avg'] ) {
-					return ( $a['avg'] < $b['avg'] ) ? 1 : -1;
-				}
-				if ( $a['count'] !== $b['count'] ) {
-					return ( $a['count'] < $b['count'] ) ? 1 : -1;
-				}
-				return $b['entry_id'] - $a['entry_id'];
-			}
-		);
+		// Ranking (data) lives in functions.php, shared with archive snapshots —
+		// see ejgf_build_ranked_results(). This screen only adds HTML formatting.
+		$rows = ejgf_build_ranked_results( $form_id, $entries );
 
 		$score_min = ejgf_get_score_min();
 		$score_max = ejgf_get_score_max();
@@ -262,18 +237,9 @@ class EJGF_Results {
 		}
 		echo '</tr></thead><tbody>';
 
-		$position = 0;
-		$rank     = 0;
-		$prev_avg = null;
 		foreach ( $rows as $r ) {
-			$position++;
-
 			if ( null !== $r['avg'] ) {
-				if ( null === $prev_avg || $r['avg'] !== $prev_avg ) {
-					$rank     = $position; // competition ranking (ties share a rank)
-					$prev_avg = $r['avg'];
-				}
-				$rank_cell = esc_html( (string) $rank );
+				$rank_cell = esc_html( (string) $r['rank'] );
 				$avg_cell  = '<strong>' . esc_html( number_format( $r['avg'], 2 ) ) . '</strong>' . ejgf_score_bar_html( $r['avg'], $score_min, $score_max );
 			} else {
 				$rank_cell = '&mdash;';

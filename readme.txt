@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,7 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 * **Progress at a glance** — a live "X of Y scored" indicator and progress bar, a "Show unscored only" filter, and a "Jump to next unscored" button make large entry pools fast to work through.
 * **One entry at a time** — an optional card-stack view shows a single entry at once with Prev/Next navigation and keyboard shortcuts (arrows to move, Enter to score and advance), for judges who prefer to focus on one submission at a time.
 * **Recusal for conflicts of interest** — a judge who knows an entrant can mark "Abstain (conflict of interest)" instead of guessing or blocking the reveal. It counts as complete for that judge and is excluded from that entry's average.
+* **Reset for a new contest** — reuse the same form next round: save the current rankings to the Archive screen with one click, then clear every judge's scores so the form is ready to judge again. Entries themselves are never touched.
 
 = Requires Gravity Forms =
 
@@ -77,14 +78,23 @@ Yes. Assigning a user as a judge grants only access to the Judging screen — no
 
 Once you've assigned judges, only their scores count toward averages and rankings by default. An option lets you also include scores left by administrators or by users who are no longer assigned. Before any judges are assigned, every score counts automatically — handy if you (the admin) are judging solo — and it switches to the safer "assigned judges only" behavior the moment you assign a real panel.
 
+= Can I reuse the same form for next year's contest? =
+
+Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It saves the current final rankings to the Archive screen, then clears every judge's scores for that form so it's ready to judge again — entries, judges, and your form/field settings are all left as they are.
+
 == Screenshots ==
 
 1. The Judging screen: entries shown with identifying fields hidden and a score input per entry.
 2. Settings: choose the form, set the score scale, and pick which fields judges can see.
 3. Judges: designate which WordPress users may score.
 4. Results: ranked entries with per-judge completion tracking and the reveal lock.
+5. Archive: saved rankings from past contest rounds, after resetting a form for reuse.
 
 == Changelog ==
+
+= 1.7.0 =
+* Add "Reset for a new contest" to the Settings screen: saves a snapshot of the current final rankings to a new Archive screen, then clears every judge's scores for the active form so it's ready to reuse for a new round. Entries, judges, and form/field settings are left untouched.
+* Add a new Archive screen listing every saved round's rankings (rank, entry, average, judges scored), each individually deletable.
 
 = 1.6.0 =
 * Blind mode now hides Phone, Address, and Website fields by default alongside Name and Email, closing several ways an entrant's identity could previously reach judges unblocked.
@@ -123,6 +133,9 @@ Once you've assigned judges, only their scores count toward averages and ranking
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Adds "Reset for a new contest" (Settings) and a new Archive screen for saved rankings from past rounds. Purely additive — nothing changes for existing scores or settings until you use it. Safe to update.
 
 = 1.6.0 =
 Phone, Address, and Website fields are now hidden from judges by default (previously only Name and Email were). This only changes behavior if you never saved an explicit field selection in Settings — if you did, your saved selection is unchanged. If judges relied on seeing Phone/Address/Website by default, review Settings after updating and re-check those fields.

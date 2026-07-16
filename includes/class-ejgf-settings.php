@@ -22,6 +22,7 @@ class EJGF_Settings {
 
 	private function register_hooks(): void {
 		add_action( 'admin_init', array( $this, 'maybe_save_settings' ) );
+		add_action( 'admin_init', array( $this, 'maybe_reset_for_new_contest' ) );
 		add_action( 'wp_ajax_ejgf_form_fields', array( $this, 'ajax_form_fields' ) );
 	}
 
@@ -109,6 +110,36 @@ class EJGF_Settings {
 		exit;
 	}
 
+	// ── Reset for a new contest ──────────────────────────────────────────────
+
+	/**
+	 * Snapshot the current final rankings to the Archive and clear every
+	 * judge's score for the active form, so it's ready to reuse. Judge
+	 * assignments and entries are left untouched — see
+	 * ejgf_reset_for_new_contest() in includes/functions.php.
+	 */
+	public function maybe_reset_for_new_contest(): void {
+		if ( ! isset( $_POST['ejgf_reset_contest'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below before any processing.
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		check_admin_referer( 'ejgf_reset_contest', 'ejgf_reset_contest_nonce' );
+
+		$result = ejgf_reset_for_new_contest( ejgf_get_form_id() );
+
+		$args = array( 'page' => EJGF_MENU_SLUG . '-settings' );
+		if ( is_wp_error( $result ) ) {
+			$args['reset_error'] = rawurlencode( $result->get_error_message() );
+		} else {
+			$args['reset'] = '1';
+		}
+
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
 	// ── Settings page ─────────────────────────────────────────────────────────
 
 	/** Open a titled settings card (a white bordered panel). */
@@ -145,6 +176,22 @@ class EJGF_Settings {
 		if ( isset( $_GET['form_changed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 			echo '<div class="notice notice-warning is-dismissible"><p>' .
 				esc_html__( 'Form changed. Judge-visible fields were reset to the default (all fields except Name, Email, Phone, Address, and Website). Review and save the selection below.', 'entry-judging-for-gravity-forms' ) .
+				'</p></div>';
+		}
+		if ( isset( $_GET['reset'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			$archive_url = admin_url( 'admin.php?page=' . EJGF_MENU_SLUG . '-archive' );
+			echo '<div class="notice notice-success is-dismissible"><p>' .
+				wp_kses_post(
+					sprintf(
+						/* translators: %s: Archive page URL */
+						__( 'Contest reset. Rankings were saved to the <a href="%s">Archive</a> and every score was cleared — judges are still assigned.', 'entry-judging-for-gravity-forms' ),
+						esc_url( $archive_url )
+					)
+				) . '</p></div>';
+		}
+		if ( isset( $_GET['reset_error'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
+			echo '<div class="notice notice-error is-dismissible"><p>' .
+				esc_html( rawurldecode( sanitize_text_field( wp_unslash( $_GET['reset_error'] ) ) ) ) .
 				'</p></div>';
 		}
 
@@ -230,6 +277,19 @@ class EJGF_Settings {
 		echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 			esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 		echo '</form>';
+
+		if ( $current_id ) {
+			$this->card_open( __( 'Reset for a new contest', 'entry-judging-for-gravity-forms' ) );
+			echo '<p>' . esc_html__( 'Reusing this form for a new round? This saves the current final rankings to the Archive screen, then clears every score so the form is ready to judge again. Assigned judges and entries are left as they are.', 'entry-judging-for-gravity-forms' ) . '</p>';
+			echo '<form method="post" class="ejgf-confirm-submit" data-confirm="' .
+				esc_attr__( 'Save current rankings to the Archive and clear all scores for this form? This cannot be undone.', 'entry-judging-for-gravity-forms' ) .
+				'">';
+			wp_nonce_field( 'ejgf_reset_contest', 'ejgf_reset_contest_nonce' );
+			echo '<button type="submit" name="ejgf_reset_contest" value="1" class="button">' .
+				esc_html__( 'Reset for a new contest', 'entry-judging-for-gravity-forms' ) . '</button>';
+			echo '</form>';
+			$this->card_close();
+		}
 
 		/**
 		 * Fires on the Settings screen after the settings form closes — outside
