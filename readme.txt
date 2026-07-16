@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ Built for photo contests, scholarships, awards, grant panels, hiring shortlists,
 
 = Core features =
 
-* **Blind review** — Name and Email fields are hidden from judges by default, so scoring stays anonymous. You choose exactly which fields judges see.
+* **Blind review** — Name, Email, Phone, Address, and Website fields are hidden from judges by default, so scoring stays anonymous. File-upload filenames are masked too. You choose exactly which fields judges see.
 * **Per-judge scoring** — each judge saves their own numeric score per entry; scores never overwrite one another. Scores autosave as they are entered.
 * **Judge roles** — designate any WordPress user as a judge without giving them administrator access. Administrators always have access.
 * **Form picker** — choose which Gravity Forms form is being judged.
@@ -59,7 +59,7 @@ Yes. It reads and scores Gravity Forms entries, so Gravity Forms must be install
 
 = How is judging kept anonymous? =
 
-Name and Email field types are hidden from judges by default. You can refine exactly which fields judges see in Settings, so only the content that needs evaluating is shown.
+Name, Email, Phone, Address, and Website field types are hidden from judges by default, and file-upload filenames are masked (shown as "Uploaded file 1" rather than the original filename) since a name embedded in a filename can be just as identifying. Plain text fields can't be auto-detected the same way — if a form asks "Your name" as a generic text field, the Settings screen flags it with a warning so you know to leave it unchecked. You can refine exactly which fields judges see in Settings, so only the content that needs evaluating is shown.
 
 = How are scores stored? =
 
@@ -85,6 +85,11 @@ Once you've assigned judges, only their scores count toward averages and ranking
 4. Results: ranked entries with per-judge completion tracking and the reveal lock.
 
 == Changelog ==
+
+= 1.6.0 =
+* Blind mode now hides Phone, Address, and Website fields by default alongside Name and Email, closing several ways an entrant's identity could previously reach judges unblocked.
+* File-upload fields now show judges a generic label (e.g. "Uploaded file 1 (.jpg)") instead of the original filename, since a filename like a person's name is itself identifying.
+* The Settings screen now flags plain text/textarea fields whose label suggests identifying content (e.g. "Your Name", "Company"), since Gravity Forms gives those no reliable type to auto-hide by — this is a warning to review, not an automatic hide, so it never silently removes a field you intended judges to see.
 
 = 1.5.1 =
 * Scores now count automatically before any judges are assigned, so a solo admin judging their own contest sees results without needing to enable "Also count scores from unassigned users and administrators" first. The moment a real judge is assigned, counting reverts to the safer "assigned judges only" default. No change for sites that already have judges assigned.
@@ -118,6 +123,9 @@ Once you've assigned judges, only their scores count toward averages and ranking
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+Phone, Address, and Website fields are now hidden from judges by default (previously only Name and Email were). This only changes behavior if you never saved an explicit field selection in Settings — if you did, your saved selection is unchanged. If judges relied on seeing Phone/Address/Website by default, review Settings after updating and re-check those fields.
 
 = 1.5.1 =
 Solo admin judging without a separate judge account? Your scores now count by default until you assign a real judge panel. Safe to update; no effect once judges are assigned.

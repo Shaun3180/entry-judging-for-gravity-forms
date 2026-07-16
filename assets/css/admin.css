@@ -1,0 +1,79 @@
+/* ==========================================================================
+   Entry Judging for Gravity Forms — Admin Styles
+   ========================================================================== */
+
+/* PRO badge for upsell feature cards. */
+.ejgf-pro-badge {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 7px;
+	border-radius: 9px;
+	background: #7c3aed;
+	color: #fff;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: .3px;
+	vertical-align: middle;
+}
+
+/* ── Pro upsell panel (free installs only, dismissible) ──────────────────── */
+.ejgf-pro-panel {
+	max-width: 840px;
+	margin: 28px 0 10px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	background: #fbfaff;
+}
+.ejgf-pro-panel > summary {
+	cursor: pointer;
+	padding: 14px 18px;
+	font-size: 15px;
+	font-weight: 600;
+	color: #1d2327;
+}
+.ejgf-pro-panel-body {
+	padding: 4px 18px 18px;
+}
+.ejgf-pro-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	gap: 14px;
+	margin: 12px 0 16px;
+}
+.ejgf-pro-card {
+	background: #fff;
+	border: 1px solid #e2e2e7;
+	border-radius: 6px;
+	padding: 12px 14px;
+}
+.ejgf-pro-card h4 {
+	margin: 0 0 6px;
+	font-size: 14px;
+	line-height: 1.4;
+	color: #1d2327;
+}
+.ejgf-pro-card p {
+	margin: 0;
+	color: #646970;
+	font-size: 12.5px;
+	line-height: 1.55;
+}
+.ejgf-pro-dismiss {
+	margin-left: 12px;
+	color: #646970;
+	font-size: 12px;
+	text-decoration: underline;
+}
+.ejgf-pro-panel .button.button-primary {
+	background: #2271b1;
+	border-color: #2271b1;
+	color: #fff;
+	box-shadow: none;
+	text-shadow: none;
+}
+.ejgf-pro-panel .button.button-primary:hover,
+.ejgf-pro-panel .button.button-primary:focus {
+	background: #135e96;
+	border-color: #135e96;
+	color: #fff;
+}

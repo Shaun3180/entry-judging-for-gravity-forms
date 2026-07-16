@@ -42,6 +42,10 @@ function ejgf_default_settings() {
 		// from judging/completion/results so a late submission can't silently
 		// re-lock a finished round. Set via EJGF_Judging::maybe_toggle_close_entries().
 		'entries_closed_at' => 0,
+		// When true (default), each judge sees entries in their own stable,
+		// pseudo-random order on the Judging screen — see
+		// ejgf_order_entries_for_judge(). Mitigates order/serial-position bias.
+		'randomize_order' => true,
 	);
 }
 
@@ -118,11 +122,84 @@ function ejgf_get_score_max() {
 }
 
 /**
+ * Gravity Forms field types blind mode hides by default.
+ *
+ * These are types whose value is *structurally* identifying no matter what
+ * the form author labels them — unlike a generic 'text' field, a 'phone' or
+ * 'address' field reliably holds a phone number or mailing address every
+ * time. 'website' is included because a personal/portfolio URL is routinely
+ * as identifying as a name in a judged-entry context (an entrant's own
+ * site). This is the single source of truth for the default; every place
+ * that needs it (the judging screen and the settings checkboxes) reads from
+ * here so they can't drift out of sync with each other.
+ *
+ * This can't catch a plain 'text' field labeled "Your name" — Gravity Forms
+ * gives that no structural signal, only a label, which is why the settings
+ * screen separately *warns* (rather than auto-hides) text fields whose label
+ * looks identifying. See ejgf_field_label_suggests_identity().
+ *
+ * @return string[] Gravity Forms field type slugs.
+ */
+function ejgf_identity_field_types() {
+	/**
+	 * Filter which Gravity Forms field types are treated as identifying and
+	 * hidden from judges by default.
+	 *
+	 * @param string[] $types Field type slugs.
+	 */
+	return apply_filters( 'ejgf_identity_field_types', array( 'name', 'email', 'phone', 'address', 'website' ) );
+}
+
+/**
+ * Heuristic: does a freeform text field's label suggest it holds identifying
+ * information, even though its Gravity Forms field type isn't one of the
+ * types ejgf_identity_field_types() already hides automatically?
+ *
+ * This intentionally only ever powers a *warning* in the settings UI — it
+ * never removes a field from the visible list on its own. A false positive
+ * there just costs an admin a glance; auto-hiding on a label guess could
+ * instead silently break judging (e.g. a "Company Name" field an admin
+ * deliberately wants judges to see). Admins stay in control of the final
+ * visible-field list.
+ *
+ * @param object $field Gravity Forms field object.
+ * @return bool
+ */
+function ejgf_field_label_suggests_identity( $field ) {
+	// Only plain free-text fields need this: every other type either has a
+	// reliable structural signal already (handled by
+	// ejgf_identity_field_types()) or isn't the kind of field an entrant
+	// types their own identifying details into.
+	if ( ! in_array( $field->type, array( 'text', 'textarea' ), true ) ) {
+		return false;
+	}
+
+	$haystack = trim( $field->label . ' ' . $field->adminLabel );
+	if ( '' === $haystack ) {
+		return false;
+	}
+
+	/**
+	 * Filter the pattern used to flag freeform text fields whose label
+	 * suggests identifying content (e.g. "Your name", "Company", "Contact").
+	 *
+	 * @param string $pattern PCRE pattern, including delimiters.
+	 */
+	$pattern = apply_filters(
+		'ejgf_identity_label_pattern',
+		'/\b(name|address|phone|e-?mail|company|employer|organi[sz]ation|school|studio|team\s*members?|contact|social(\s*media)?|handle|username|instagram|twitter|facebook|linkedin|website|url)\b/i'
+	);
+
+	return (bool) preg_match( $pattern, $haystack );
+}
+
+/**
  * Effective list of field IDs (as strings) shown to judges for a given form.
  *
  * When the admin has saved an explicit whitelist we use it; otherwise we fall
- * back to a sensible default: every input field except Name and Email types,
- * which keeps blind review working out of the box.
+ * back to a sensible default: every input field except the identifying types
+ * in ejgf_identity_field_types(), which keeps blind review working out of
+ * the box.
  */
 function ejgf_visible_field_ids( $form ) {
 	$settings   = ejgf_get_settings();
@@ -131,7 +208,7 @@ function ejgf_visible_field_ids( $form ) {
 	if ( ! empty( $configured ) ) {
 		$visible = array_values( $configured );
 	} else {
-		$blind_types = array( 'name', 'email' );
+		$blind_types = ejgf_identity_field_types();
 		$visible     = array();
 		foreach ( $form['fields'] as $field ) {
 			if ( ! empty( $field->displayOnly ) ) {
@@ -161,19 +238,20 @@ function ejgf_current_user_can_judge() {
 }
 
 /**
- * Field IDs (strings) that are checked by default for a form: every input field
- * except Name and Email types.
+ * Field IDs (strings) that are checked by default for a form: every input
+ * field except the identifying types in ejgf_identity_field_types().
  */
 function ejgf_default_visible_for_form( $form ) {
 	$out = array();
 	if ( empty( $form['fields'] ) ) {
 		return $out;
 	}
+	$blind_types = ejgf_identity_field_types();
 	foreach ( $form['fields'] as $field ) {
 		if ( ! empty( $field->displayOnly ) ) {
 			continue;
 		}
-		if ( in_array( $field->type, array( 'name', 'email' ), true ) ) {
+		if ( in_array( $field->type, $blind_types, true ) ) {
 			continue;
 		}
 		$out[] = (string) $field->id;
@@ -198,9 +276,10 @@ function ejgf_field_checkboxes_html( $form, $checked_ids ) {
 		if ( ! empty( $field->displayOnly ) ) {
 			continue; // skip section breaks, HTML blocks, page breaks
 		}
-		$shown      = true;
-		$is_checked = in_array( (string) $field->id, $checked_ids, true );
-		$is_id      = in_array( $field->type, array( 'name', 'email' ), true );
+		$shown              = true;
+		$is_checked         = in_array( (string) $field->id, $checked_ids, true );
+		$is_id              = in_array( $field->type, ejgf_identity_field_types(), true );
+		$maybe_identifying  = ! $is_id && ejgf_field_label_suggests_identity( $field );
 		/* translators: %d: Gravity Forms field ID. */
 		$label      = '' !== trim( (string) $field->label ) ? $field->label : sprintf( __( 'Field %d', 'entry-judging-for-gravity-forms' ), $field->id );
 		?>
@@ -210,6 +289,10 @@ function ejgf_field_checkboxes_html( $form, $checked_ids ) {
 			<span style="color:#646970;">(<?php echo esc_html( $field->type ); ?>)</span>
 			<?php if ( $is_id ) : ?>
 				<span style="color:#b32d2e;font-size:12px;">&mdash; <?php esc_html_e( 'identifying field; leave unchecked to keep judging blind', 'entry-judging-for-gravity-forms' ); ?></span>
+			<?php elseif ( $maybe_identifying ) : ?>
+				<span style="color:#9a6300;font-size:12px;">&mdash; <?php esc_html_e( 'this label suggests it may contain identifying info -- Gravity Forms text fields can\'t be auto-hidden, so double-check before leaving it checked', 'entry-judging-for-gravity-forms' ); ?></span>
+			<?php elseif ( 'fileupload' === $field->type ) : ?>
+				<span style="color:#9a6300;font-size:12px;">&mdash; <?php esc_html_e( 'file names are masked to judges, but review uploaded content for anything else identifying', 'entry-judging-for-gravity-forms' ); ?></span>
 			<?php endif; ?>
 		</label>
 		<?php
@@ -221,6 +304,69 @@ function ejgf_field_checkboxes_html( $form, $checked_ids ) {
 		echo '<p class="description">' . esc_html__( 'Check only the fields judges need to evaluate. Everything else stays hidden.', 'entry-judging-for-gravity-forms' ) . '</p>';
 	}
 	return ob_get_clean();
+}
+
+/**
+ * Judge-facing display value for a field's entry data.
+ *
+ * Delegates to Gravity Forms' own rendering for every type except file
+ * uploads. Gravity Forms' default file-upload rendering shows the original
+ * uploaded filename as the visible link text (e.g.
+ * "shaun-geisert-headshot.jpg") — a common way identity leaks through blind
+ * review even though "fileupload" isn't in ejgf_identity_field_types() (the
+ * file's *contents* are usually exactly what a judge needs to see). This
+ * keeps the file itself viewable/downloadable but replaces the filename
+ * judges see with a generic, numbered label instead.
+ *
+ * Caveat: this only masks the displayed *label*. Gravity Forms preserves the
+ * original filename in the upload URL itself, so a judge who inspects the
+ * link target (view source, hover, right-click "copy link") rather than
+ * reading its text could still see it. Fully closing that gap means renaming
+ * the file at upload time (e.g. hooking `gform_upload_path`), which is a
+ * bigger change than a display-layer fix — worth doing, but flagged here
+ * rather than silently assumed to be covered.
+ *
+ * @param object $field Gravity Forms field object.
+ * @param mixed  $value Raw entry value for the field, as returned by
+ *                       GFFormsModel::get_lead_field_value().
+ * @return string HTML.
+ */
+function ejgf_display_field_value( $field, $value ) {
+	if ( 'fileupload' !== $field->type ) {
+		return $field->get_value_entry_detail( $value, '', false, 'html' );
+	}
+
+	$value = (string) $value;
+	$urls  = json_decode( $value, true );
+	if ( ! is_array( $urls ) ) {
+		$urls = ( '' !== trim( $value ) ) ? array( $value ) : array();
+	}
+
+	if ( empty( $urls ) ) {
+		return '';
+	}
+
+	$links = array();
+	foreach ( array_values( $urls ) as $i => $url ) {
+		$url = trim( (string) $url );
+		if ( '' === $url ) {
+			continue;
+		}
+		$ext = strtolower( pathinfo( (string) wp_parse_url( $url, PHP_URL_PATH ), PATHINFO_EXTENSION ) );
+		$label = $ext
+			/* translators: 1: file number (1-indexed), 2: file extension, no leading dot. */
+			? sprintf( __( 'Uploaded file %1$d (.%2$s)', 'entry-judging-for-gravity-forms' ), $i + 1, $ext )
+			/* translators: %d: file number (1-indexed). */
+			: sprintf( __( 'Uploaded file %d', 'entry-judging-for-gravity-forms' ), $i + 1 );
+
+		$links[] = '<a href="' . esc_url( $url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '</a>';
+	}
+
+	if ( empty( $links ) ) {
+		return '';
+	}
+
+	return implode( '<br />', $links );
 }
 
 /**
@@ -485,6 +631,56 @@ if ( ! function_exists( 'ejgf_get_all_entries' ) ) {
 		} while ( $fetched === $page_size );
 
 		return $all;
+	}
+}
+
+if ( ! function_exists( 'ejgf_order_entries_for_judge' ) ) {
+	/**
+	 * Order entries for a specific judge, mitigating order/serial-position bias.
+	 *
+	 * When enabled (the 'randomize_order' setting, on by default), each judge
+	 * sees entries in their own stable, pseudo-random order instead of every
+	 * judge seeing the same fixed (e.g. submission-date) order. The order is
+	 * derived from a hash of the judge's user ID and each entry ID rather than
+	 * stored anywhere: it survives page reloads and new sessions with no extra
+	 * rows, and it doesn't require re-randomizing (and thus disorienting a
+	 * judge mid-round) when new entries are added to the pool — each entry's
+	 * position is independent of the others.
+	 *
+	 * Only affects display order on the Judging screen. Scores are always
+	 * keyed by entry ID, so this has no effect on saving, aggregation,
+	 * ranking, or export.
+	 *
+	 * @param array $entries Entries as returned by ejgf_get_all_entries().
+	 * @param int   $user_id The judge's user ID. Defaults to the current user.
+	 * @return array Entries, possibly reordered.
+	 */
+	function ejgf_order_entries_for_judge( $entries, $user_id = 0 ) {
+		$settings = ejgf_get_settings();
+		if ( empty( $settings['randomize_order'] ) ) {
+			return $entries;
+		}
+
+		$user_id = $user_id ? (int) $user_id : get_current_user_id();
+
+		/**
+		 * Filter whether entries are randomized for this judge/request.
+		 *
+		 * @param bool $randomize Whether to randomize. Default true (setting is on).
+		 * @param int  $user_id   The judge's user ID.
+		 */
+		if ( ! apply_filters( 'ejgf_randomize_entry_order', true, $user_id ) ) {
+			return $entries;
+		}
+
+		usort(
+			$entries,
+			static function ( $a, $b ) use ( $user_id ) {
+				return strcmp( md5( $user_id . ':' . $a['id'] ), md5( $user_id . ':' . $b['id'] ) );
+			}
+		);
+
+		return $entries;
 	}
 }
 

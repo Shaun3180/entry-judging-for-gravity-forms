@@ -180,7 +180,7 @@ class EJGF_Judging {
 				}
 
 				$value   = GFFormsModel::get_lead_field_value( $entry, $field );
-				$display = $field->get_value_entry_detail( $value, '', false, 'html' );
+				$display = ejgf_display_field_value( $field, $value );
 
 				if ( '' === $display || null === $display ) {
 					$display = '<em style="color:#a7aaad;">' . esc_html__( '(blank)', 'entry-judging-for-gravity-forms' ) . '</em>';
@@ -383,6 +383,11 @@ class EJGF_Judging {
 		}
 
 		$entries = ejgf_get_all_entries( $form_id );
+
+		// Each judge sees their own stable, pseudo-random order (mitigates order
+		// bias); a no-op when the 'randomize_order' setting is off. Display
+		// order only — scores are always keyed by entry ID.
+		$entries = ejgf_order_entries_for_judge( $entries );
 
 		if ( empty( $entries ) ) {
 			echo '<p>' . esc_html__( 'No entries to score yet.', 'entry-judging-for-gravity-forms' ) . '</p></div>';

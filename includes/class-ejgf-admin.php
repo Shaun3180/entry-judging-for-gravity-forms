@@ -128,6 +128,23 @@ class EJGF_Admin {
 					),
 				)
 			);
+
+			// Admin-wide styles/behavior (currently just the Pro upsell panel's
+			// dismiss link) — scoped to Settings for now, since that's the only
+			// screen that renders the panel.
+			wp_enqueue_style(
+				'ejgf-admin',
+				EJGF_PLUGIN_URL . 'assets/css/admin.css',
+				array(),
+				EJGF_VERSION
+			);
+			wp_enqueue_script(
+				'ejgf-admin',
+				EJGF_PLUGIN_URL . 'assets/js/admin.js',
+				array(),
+				EJGF_VERSION,
+				true
+			);
 		}
 	}
 
@@ -194,7 +211,7 @@ class EJGF_Admin {
 				'id'      => 'ejgf_help_settings',
 				'title'   => __( 'Settings', 'entry-judging-for-gravity-forms' ),
 				'content' =>
-					'<p>' . esc_html__( 'Choose the form to judge, set the score scale, and pick which fields judges can see. Name and Email fields are hidden by default to keep judging blind.', 'entry-judging-for-gravity-forms' ) . '</p>'
+					'<p>' . esc_html__( 'Choose the form to judge, set the score scale, and pick which fields judges can see. Name, Email, Phone, Address, and Website fields are hidden by default to keep judging blind.', 'entry-judging-for-gravity-forms' ) . '</p>'
 					. '<p>' . esc_html__( 'After changing the form, review the field selection below it and save.', 'entry-judging-for-gravity-forms' ) . '</p>',
 			)
 		);
@@ -215,7 +232,7 @@ class EJGF_Admin {
 		/* translators: %s: Settings page URL */
 		echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Choose the form to judge</a> and set the score scale.', 'entry-judging-for-gravity-forms' ), esc_url( $settings_url ) ) ) . '</li>';
 		/* translators: %s: Settings page URL */
-		echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Pick which fields judges can see</a> — Name and Email are hidden by default.', 'entry-judging-for-gravity-forms' ), esc_url( $settings_url ) ) ) . '</li>';
+		echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Pick which fields judges can see</a> — Name, Email, Phone, Address, and Website are hidden by default.', 'entry-judging-for-gravity-forms' ), esc_url( $settings_url ) ) ) . '</li>';
 		/* translators: %s: Judges page URL */
 		echo '<li>' . wp_kses_post( sprintf( __( '<a href="%s">Assign your judges</a>.', 'entry-judging-for-gravity-forms' ), esc_url( $judges_url ) ) ) . '</li>';
 		/* translators: %s: Results page URL */

@@ -66,6 +66,7 @@ class EJGF_Settings {
 		$visible = array_values( array_intersect( $posted, $valid_ids ) );
 
 		$include_unassigned = ! empty( $_POST['ejgf_include_unassigned'] );
+		$randomize_order    = ! empty( $_POST['ejgf_randomize_order'] );
 
 		// Preserve the manual reveal override and the closed-entries cutoff across
 		// normal saves, but reset both when the form changes (a new contest
@@ -87,6 +88,7 @@ class EJGF_Settings {
 				'force_reveal'       => $force_reveal,
 				'include_unassigned' => $include_unassigned,
 				'entries_closed_at'  => $entries_closed_at,
+				'randomize_order'    => $randomize_order,
 			)
 		);
 
@@ -142,7 +144,7 @@ class EJGF_Settings {
 		}
 		if ( isset( $_GET['form_changed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flag used only to display an admin notice; no data is processed.
 			echo '<div class="notice notice-warning is-dismissible"><p>' .
-				esc_html__( 'Form changed. Judge-visible fields were reset to the default (all fields except Name and Email). Review and save the selection below.', 'entry-judging-for-gravity-forms' ) .
+				esc_html__( 'Form changed. Judge-visible fields were reset to the default (all fields except Name, Email, Phone, Address, and Website). Review and save the selection below.', 'entry-judging-for-gravity-forms' ) .
 				'</p></div>';
 		}
 
@@ -189,6 +191,13 @@ class EJGF_Settings {
 		echo '<p class="description">' . esc_html__( 'Once judges are assigned, only their scores count toward averages, rankings and export by default. Enable this to also include scores left by people who are no longer assigned or by admins trying out the judging screen. (Until any judges are assigned, every score counts automatically — there\'s no panel yet to protect.)', 'entry-judging-for-gravity-forms' ) . '</p>';
 		echo '</td></tr>';
 
+		// Entry order.
+		echo '<tr><th scope="row">' . esc_html__( 'Entry order', 'entry-judging-for-gravity-forms' ) . '</th><td>';
+		echo '<label><input type="checkbox" name="ejgf_randomize_order" value="1" ' . checked( ! empty( $settings['randomize_order'] ), true, false ) . ' /> ' .
+			esc_html__( 'Show each judge their own randomized entry order', 'entry-judging-for-gravity-forms' ) . '</label>';
+		echo '<p class="description">' . esc_html__( 'Mitigates order bias — a well-documented effect where entries scored early or late in a sequence get systematically different scores. Each judge sees a consistent shuffled order across visits; turning this off shows every judge the same order (e.g. by submission date).', 'entry-judging-for-gravity-forms' ) . '</p>';
+		echo '</td></tr>';
+
 		// Field selection. The list loads live (via AJAX) when the form changes;
 		// this is the initial server-rendered state for the saved form.
 		$empty_msg = esc_html__( 'Choose a form above to pick which of its fields judges can see.', 'entry-judging-for-gravity-forms' );
@@ -221,6 +230,18 @@ class EJGF_Settings {
 		echo '<p><button type="submit" name="ejgf_save_settings" value="1" class="button button-primary">' .
 			esc_html__( 'Save settings', 'entry-judging-for-gravity-forms' ) . '</button></p>';
 		echo '</form>';
+
+		/**
+		 * Fires on the Settings screen after the settings form closes — outside
+		 * the <form> so nothing rendered here submits with it. Used by the free
+		 * plugin's own Pro upsell panel (see includes/pro-bridge.php); also
+		 * available to the Pro add-on for anything it wants to render below the
+		 * form without affecting the save POST.
+		 *
+		 * @param int $current_id The selected form ID.
+		 */
+		do_action( 'ejgf_settings_after', $current_id );
+
 		echo '</div>';
 	}
 

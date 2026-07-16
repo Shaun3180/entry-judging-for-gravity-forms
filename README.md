@@ -6,7 +6,7 @@ Blind, anonymous judging of [Gravity Forms](https://www.gravityforms.com/) entri
 
 ## Features
 
-- **Blind review** — Name and Email fields are hidden from judges by default, so scoring stays anonymous.
+- **Blind review** — Name, Email, Phone, Address, and Website fields are hidden from judges by default, and file-upload filenames are masked, so scoring stays anonymous.
 - **Per-judge scoring** — each judge saves their own numeric score per entry; scores never overwrite one another.
 - **Judge roles** — designate any WordPress user as a judge from the admin, without giving them administrator access. Administrators always have access.
 - **Form picker** — choose which Gravity Forms form is being judged (one form at a time).
