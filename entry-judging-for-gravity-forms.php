@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Entry Judging for Gravity Forms
  * Description: Blind, anonymous judging of Gravity Forms entries. Designated judges score submissions with identifying fields hidden, and each judge's score is stored independently.
- * Version:     1.7.0
+ * Version:     1.7.1
  * Author:      Add-A-Site Apps
  * Author URI:  https://addasitebuilders.com
  * License:     GPLv2 or later

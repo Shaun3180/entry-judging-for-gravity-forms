@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,9 @@ Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It save
 
 == Changelog ==
 
+= 1.7.1 =
+* Confirm compatibility with WordPress 7.1. No functional changes.
+
 = 1.7.0 =
 * Add "Reset for a new contest" to the Settings screen: saves a snapshot of the current final rankings to a new Archive screen, then clears every judge's scores for the active form so it's ready to reuse for a new round. Entries, judges, and form/field settings are left untouched.
 * Add a new Archive screen listing every saved round's rankings (rank, entry, average, judges scored), each individually deletable.
@@ -133,6 +136,9 @@ Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It save
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.7.1 =
+Confirms compatibility with WordPress 7.1. No functional changes. Safe to update.
 
 = 1.7.0 =
 Adds "Reset for a new contest" (Settings) and a new Archive screen for saved rankings from past rounds. Purely additive — nothing changes for existing scores or settings until you use it. Safe to update.
