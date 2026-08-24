@@ -1,0 +1,24 @@
+name: Deploy to WordPress.org
+
+# Fires when a version tag (e.g. v1.7.1) is pushed. Push a tag to publish
+# that exact commit's trunk/ contents as the matching version on
+# wordpress.org (both trunk and a new SVN tag are updated).
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  deploy:
+    name: Deploy to WordPress.org SVN
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: WordPress Plugin Deploy
+        uses: 10up/action-wordpress-plugin-deploy@stable
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: entry-judging-for-gravity-forms

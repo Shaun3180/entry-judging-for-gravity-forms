@@ -2,7 +2,7 @@
 Contributors: shaun3180
 Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
 Stable tag: 1.7.0
 License: GPLv2 or later
@@ -138,7 +138,7 @@ Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It save
 Adds "Reset for a new contest" (Settings) and a new Archive screen for saved rankings from past rounds. Purely additive — nothing changes for existing scores or settings until you use it. Safe to update.
 
 = 1.6.0 =
-Phone, Address, and Website fields are now hidden from judges by default (previously only Name and Email were). This only changes behavior if you never saved an explicit field selection in Settings — if you did, your saved selection is unchanged. If judges relied on seeing Phone/Address/Website by default, review Settings after updating and re-check those fields.
+Phone, Address, and Website are now hidden from judges by default too (previously just Name and Email). Only affects sites with no saved field selection in Settings. If judges relied on seeing those fields, review and re-check them after updating.
 
 = 1.5.1 =
 Solo admin judging without a separate judge account? Your scores now count by default until you assign a real judge panel. Safe to update; no effect once judges are assigned.
