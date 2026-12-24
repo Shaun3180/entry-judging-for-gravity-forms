@@ -4,7 +4,7 @@ Tags: gravity forms, judging, scoring, contest, blind review
 Requires at least: 5.9
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,9 @@ Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It save
 
 == Changelog ==
 
+= 1.7.2 =
+* Links to uploaded files on the Judging screen are now Gravity Forms download links instead of the file's direct address. Judges can open files on sites that restrict downloads or store uploads privately, and the address of the uploads folder is no longer shown. No change to scores, settings, or how judges use the screen.
+
 = 1.7.1 =
 * Confirm compatibility with WordPress 7.1. No functional changes.
 
@@ -136,6 +139,9 @@ Yes. Use "Reset for a new contest" at the bottom of the Settings screen. It save
 * Reveal lock with completion tracking, ranked results, and an admin force-reveal/re-lock override.
 
 == Upgrade Notice ==
+
+= 1.7.2 =
+Judges now open uploaded files through Gravity Forms download links, which also work when uploads are stored privately. Safe to update.
 
 = 1.7.1 =
 Confirms compatibility with WordPress 7.1. No functional changes. Safe to update.

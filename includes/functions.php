@@ -318,20 +318,27 @@ function ejgf_field_checkboxes_html( $form, $checked_ids ) {
  * keeps the file itself viewable/downloadable but replaces the filename
  * judges see with a generic, numbered label instead.
  *
+ * The link is a Gravity Forms download link, the same kind its own entry
+ * screens use, rather than the file's direct address in the uploads folder.
+ * That keeps the address of the uploads folder hidden, respects any download
+ * permissions the site has added, and works when files are stored somewhere
+ * a web address can't reach.
+ *
  * Caveat: this only masks the displayed *label*. Gravity Forms preserves the
- * original filename in the upload URL itself, so a judge who inspects the
+ * original filename in the link itself, so a judge who inspects the
  * link target (view source, hover, right-click "copy link") rather than
  * reading its text could still see it. Fully closing that gap means renaming
  * the file at upload time (e.g. hooking `gform_upload_path`), which is a
  * bigger change than a display-layer fix — worth doing, but flagged here
  * rather than silently assumed to be covered.
  *
- * @param object $field Gravity Forms field object.
- * @param mixed  $value Raw entry value for the field, as returned by
- *                       GFFormsModel::get_lead_field_value().
+ * @param object $field    Gravity Forms field object.
+ * @param mixed  $value    Raw entry value for the field, as returned by
+ *                          GFFormsModel::get_lead_field_value().
+ * @param int    $entry_id Entry the value belongs to.
  * @return string HTML.
  */
-function ejgf_display_field_value( $field, $value ) {
+function ejgf_display_field_value( $field, $value, $entry_id = 0 ) {
 	if ( 'fileupload' !== $field->type ) {
 		return $field->get_value_entry_detail( $value, '', false, 'html' );
 	}
@@ -359,7 +366,8 @@ function ejgf_display_field_value( $field, $value ) {
 			/* translators: %d: file number (1-indexed). */
 			: sprintf( __( 'Uploaded file %d', 'entry-judging-for-gravity-forms' ), $i + 1 );
 
-		$links[] = '<a href="' . esc_url( $url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '</a>';
+		$href    = method_exists( $field, 'get_download_url' ) ? $field->get_download_url( $url, false, $entry_id ) : $url;
+		$links[] = '<a href="' . esc_url( $href ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '</a>';
 	}
 
 	if ( empty( $links ) ) {
