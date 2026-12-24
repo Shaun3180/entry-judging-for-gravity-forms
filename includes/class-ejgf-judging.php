@@ -180,7 +180,7 @@ class EJGF_Judging {
 				}
 
 				$value   = GFFormsModel::get_lead_field_value( $entry, $field );
-				$display = ejgf_display_field_value( $field, $value );
+				$display = ejgf_display_field_value( $field, $value, (int) $entry['id'] );
 
 				if ( '' === $display || null === $display ) {
 					$display = '<em style="color:#a7aaad;">' . esc_html__( '(blank)', 'entry-judging-for-gravity-forms' ) . '</em>';
